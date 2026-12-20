@@ -61,10 +61,6 @@ jobs:
         run: |
           export PATH="$NDK_BIN:$PATH"
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xnlte_defconfig
-          # The barebone loader resolves kallsyms_lookup_name through a kprobe
-          scripts/config --enable KPROBES
-          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" olddefconfig
-          grep -E '^CONFIG_(KPROBES|KALLSYMS)' .config
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
       - name: Build the none-arm barebone SDK from source
@@ -207,6 +203,21 @@ jobs:
               frida_set_memory_nx_impl (start, n_pages);
             if (frida_set_memory_rw_impl != NULL)
               frida_set_memory_rw_impl (start, n_pages);''')
+
+          sub('''  struct kprobe kp = { .symbol_name = name };
+            void * address;
+
+            if (register_kprobe (&kp) < 0)
+              return NULL;
+            address = kp.addr;
+            unregister_kprobe (&kp);
+
+            return frida_unseal_landing_pad (frida_rewind_to_function_entry (address));''', '''  void * address = (void *) kallsyms_lookup_name (name);
+
+            if (address == NULL)
+              return NULL;
+
+            return frida_unseal_landing_pad (frida_rewind_to_function_entry (address));''')
 
           open(p, 'w').write(s)
           print("patched", p)
