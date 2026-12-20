@@ -1,0 +1,47 @@
+name: build-j320f-kernel
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  kernel:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: Check out kernel at the running commit
+        uses: actions/checkout@v4
+        with:
+          repository: lineage-j3xnlte/android_kernel_samsung_sharkls
+          ref: 0502c3a5bb4de36a399ad075fe945761428a5a2c
+          fetch-depth: 1
+
+      - name: Toolchain and build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-arm-linux-gnueabi \
+            bc bison flex libssl-dev libncurses-dev rsync kmod cpio python3
+
+      - name: Configure
+        run: |
+          export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
+          make j3xnlte_defconfig
+
+      - name: Build entire kernel + modules
+        run: |
+          export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
+          make -j"$(nproc)" zImage modules
+
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp arch/arm/boot/zImage out/ 2>/dev/null || true
+          cp Module.symvers out/ 2>/dev/null || true
+          cp .config out/kernel.config
+          cp -r drivers/*/*.ko out/ 2>/dev/null || true
+          ls -la out | head -20
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j320f-kernel-arm
+          path: out/
