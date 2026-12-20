@@ -19,18 +19,21 @@ jobs:
       - name: Toolchain and build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential gcc-arm-linux-gnueabi \
-            bc bison flex libssl-dev libncurses-dev rsync kmod cpio python3
+          sudo apt-get install -y build-essential bc bison flex libssl-dev \
+            libncurses-dev rsync kmod cpio python3 unzip
+          curl -fsSL -o ndk.zip https://dl.google.com/android/repository/android-ndk-r12b-linux-x86_64.zip
+          unzip -q ndk.zip
+          echo "$PWD/android-ndk-r12b/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
 
       - name: Configure
         run: |
-          export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
-          make j3xnlte_defconfig
+          export ARCH=arm CROSS_COMPILE=arm-linux-androideabi-
+          make HOSTCFLAGS="-fcommon -O2 -Wall" j3xnlte_defconfig
 
       - name: Build entire kernel + modules
         run: |
-          export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
-          make -j"$(nproc)" zImage modules
+          export ARCH=arm CROSS_COMPILE=arm-linux-androideabi-
+          make HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
       - name: Collect
         run: |
