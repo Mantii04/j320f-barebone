@@ -94,22 +94,28 @@ jobs:
           print(s[s.index('ifeq ($(ARCH)-$(BITS),x86-32)'):s.index('FRIDA_SDK ?=')])
           PY
 
-      - name: Stage the gumjs devkit
+      - name: Grab frida-gum
+        working-directory: frida-core
         run: |
-          SDK="$RUNNER_TEMP/sdk-none-arm-softfloat_pic"
-          DEVKIT="$RUNNER_TEMP/gumjs-devkit"
-          mkdir -p "$DEVKIT"
-          H=$(find "$SDK" -name frida-gumjs.h | head -n1)
-          L=$(find "$SDK" -name libfrida-gumjs.a | head -n1)
-          test -n "$H" && test -n "$L"
-          cp "$H" "$L" "$DEVKIT/"
-          ls -la "$DEVKIT"
+          python3 releng/meson/meson.py subprojects download frida-gum
+          git -C subprojects/frida-gum submodule update --init --recursive --depth 1
+
+      - name: Build the GumJS devkit (none-arm)
+        working-directory: frida-core/subprojects/frida-gum
+        env:
+          CC: clang-19
+          CXX: clang++-19
+        run: |
+          ./configure --host=none-arm-softfloat_pic \
+            --enable-gumjs --with-devkits=gumjs --with-devkit-symbol-scope=original
+          make -j"$(nproc)"
+          ls -la build/bindings/gumjs/devkit
 
       - name: Build the barebone agent image (arm)
         working-directory: frida-core
         env:
           FRIDA_SDK: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
-          GUMJS_DEVKIT_DIR: ${{ runner.temp }}/gumjs-devkit
+          GUMJS_DEVKIT_DIR: ${{ github.workspace }}/frida-core/subprojects/frida-gum/build/bindings/gumjs/devkit
         run: |
           make -C src/barebone/agent/linux agent ARCH=arm BITS=32 \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR" AGENT_CC=clang-19
@@ -118,7 +124,7 @@ jobs:
         working-directory: frida-core
         env:
           FRIDA_SDK: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
-          GUMJS_DEVKIT_DIR: ${{ runner.temp }}/gumjs-devkit
+          GUMJS_DEVKIT_DIR: ${{ github.workspace }}/frida-core/subprojects/frida-gum/build/bindings/gumjs/devkit
         run: |
           export PATH="$NDK_BIN:$PATH"
           make -C src/barebone/agent/linux modules \
