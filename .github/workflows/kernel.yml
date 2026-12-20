@@ -136,13 +136,20 @@ jobs:
           sub('#include <linux/set_memory.h>\n', '')
           sub('#include <linux/sched/signal.h>\n', '')
 
-          compat = '''#ifdef CONFIG_ARM
-          # include <asm/rodata.h>
-          #endif
-
-          #if LINUX_VERSION_CODE < KERNEL_VERSION (4, 0, 0)
+          compat = '''#if LINUX_VERSION_CODE < KERNEL_VERSION (4, 0, 0)
           # define kasan_reset_tag(x) (x)
           # define __pa_symbol(x) __pa((unsigned long) (x))
+          # define __nocfi
+          # define refcount_t atomic_t
+          # define __poll_t unsigned int
+          # ifndef EPOLLIN
+          #  define EPOLLIN POLLIN
+          #  define EPOLLOUT POLLOUT
+          #  define EPOLLRDNORM POLLRDNORM
+          #  define EPOLLWRNORM POLLWRNORM
+          # endif
+          int set_memory_ro (unsigned long addr, int numpages);
+          int set_memory_rw (unsigned long addr, int numpages);
           int set_memory_x (unsigned long addr, int numpages);
           int set_memory_nx (unsigned long addr, int numpages);
           static inline void * frida_kvmalloc (size_t size, gfp_t flags)
@@ -190,14 +197,16 @@ jobs:
           #endif''')
 
           sub('''  frida_set_memory_ro_impl (start, n_pages);
-            frida_set_memory_x_impl (start, n_pages);''', '''  frida_set_memory_ro_impl (start, n_pages);
+            frida_set_memory_x_impl (start, n_pages);''', '''  if (frida_set_memory_ro_impl != NULL)
+              frida_set_memory_ro_impl (start, n_pages);
             if (frida_set_memory_x_impl != NULL)
               frida_set_memory_x_impl (start, n_pages);''')
 
           sub('''  frida_set_memory_nx_impl (start, n_pages);
             frida_set_memory_rw_impl (start, n_pages);''', '''  if (frida_set_memory_nx_impl != NULL)
               frida_set_memory_nx_impl (start, n_pages);
-            frida_set_memory_rw_impl (start, n_pages);''')
+            if (frida_set_memory_rw_impl != NULL)
+              frida_set_memory_rw_impl (start, n_pages);''')
 
           open(p, 'w').write(s)
           print("patched", p)
