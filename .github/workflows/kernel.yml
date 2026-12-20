@@ -128,7 +128,7 @@ jobs:
         run: |
           export PATH="$NDK_BIN:$PATH"
           make -C src/barebone/agent/linux modules \
-            KDIR="$GITHUB_WORKSPACE/kernel" ARCH=arm \
+            KDIR="$GITHUB_WORKSPACE/kernel" ARCH=arm BITS=32 \
             CROSS_COMPILE=arm-linux-androideabi- CC=arm-linux-androideabi-gcc \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR"
 
