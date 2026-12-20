@@ -48,3 +48,48 @@ jobs:
         with:
           name: j320f-kernel-arm
           path: out/
+
+  barebone-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out frida-core with submodules
+        uses: actions/checkout@v4
+        with:
+          repository: frida/frida-core
+          ref: 17.32.1
+          submodules: recursive
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Host deps and clang 19
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential meson ninja-build pkg-config wget
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld-19
+          echo "CC=clang-19" >> "$GITHUB_ENV"
+
+      - name: Rust nightly
+        run: |
+          rustup toolchain install nightly
+          rustup component add rust-src --toolchain nightly
+          rustup default nightly
+
+      - name: Build none-arm SDK from source
+        run: python3 releng/deps.py build --bundle sdk --host none-arm-softfloat_pic -v
+
+      - name: Export SDK
+        run: |
+          mkdir -p out
+          python3 releng/deps.py sync sdk none-arm-softfloat_pic out/sdk-none-arm-softfloat_pic
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-none-arm-softfloat_pic
+          path: out/
