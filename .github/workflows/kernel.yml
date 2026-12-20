@@ -61,6 +61,10 @@ jobs:
         run: |
           export PATH="$NDK_BIN:$PATH"
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xnlte_defconfig
+          # The barebone loader resolves kallsyms_lookup_name through a kprobe
+          scripts/config --enable KPROBES
+          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" olddefconfig
+          grep -E '^CONFIG_(KPROBES|KALLSYMS)' .config
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
       - name: Build the none-arm barebone SDK from source
@@ -90,11 +94,22 @@ jobs:
           print(s[s.index('ifeq ($(ARCH)-$(BITS),x86-32)'):s.index('FRIDA_SDK ?=')])
           PY
 
+      - name: Stage the gumjs devkit
+        run: |
+          SDK="$RUNNER_TEMP/sdk-none-arm-softfloat_pic"
+          DEVKIT="$RUNNER_TEMP/gumjs-devkit"
+          mkdir -p "$DEVKIT"
+          H=$(find "$SDK" -name frida-gumjs.h | head -n1)
+          L=$(find "$SDK" -name libfrida-gumjs.a | head -n1)
+          test -n "$H" && test -n "$L"
+          cp "$H" "$L" "$DEVKIT/"
+          ls -la "$DEVKIT"
+
       - name: Build the barebone agent image (arm)
         working-directory: frida-core
         env:
           FRIDA_SDK: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
-          GUMJS_DEVKIT_DIR: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
+          GUMJS_DEVKIT_DIR: ${{ runner.temp }}/gumjs-devkit
         run: |
           make -C src/barebone/agent/linux agent ARCH=arm BITS=32 \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR" AGENT_CC=clang-19
@@ -103,7 +118,7 @@ jobs:
         working-directory: frida-core
         env:
           FRIDA_SDK: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
-          GUMJS_DEVKIT_DIR: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
+          GUMJS_DEVKIT_DIR: ${{ runner.temp }}/gumjs-devkit
         run: |
           export PATH="$NDK_BIN:$PATH"
           make -C src/barebone/agent/linux modules \
