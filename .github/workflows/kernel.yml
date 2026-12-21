@@ -64,10 +64,6 @@ jobs:
         run: |
           export PATH="$NDK_BIN:$PATH"
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xnlte_defconfig
-          # smaller zImage so it stays inside the stock boot image layout
-          scripts/config --disable KERNEL_GZIP --enable KERNEL_LZMA
-          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" olddefconfig
-          grep -E '^CONFIG_KERNEL_' .config
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
       - name: Build the none-arm barebone SDK from source
