@@ -68,6 +68,10 @@ jobs:
           script='s/^#define THREAD_SIZE_ORDER\s*1$/#define THREAD_SIZE_ORDER\t2/'
           sed -i "$script" arch/arm/include/asm/thread_info.h
           grep -E 'THREAD_SIZE(_ORDER)?\b' arch/arm/include/asm/thread_info.h | head -3
+          # smaller zImage so it stays inside the stock boot image layout
+          scripts/config --disable KERNEL_GZIP --enable KERNEL_LZMA
+          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" olddefconfig
+          grep -E '^CONFIG_KERNEL_' .config
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
       - name: Build the none-arm barebone SDK from source
