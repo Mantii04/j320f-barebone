@@ -202,6 +202,37 @@ static const struct frida_layout_entry frida_kmod_layout[] ='''),
       if (address == 0)
         printk (KERN_WARNING "frida: kernel symbol %s unavailable\\n", name + 1);
       *(unsigned long *) (agent->base + symbol->st_value) = address;'''),
+
+    ('#include <linux/version.h>\n',
+     '#include <linux/version.h>\n#include <linux/thread_info.h>\n'),
+
+    ('''static void __nocfi
+frida_wake_agent (void)
+{
+  frida_agent.wake ();
+}''',
+     '''static void __nocfi
+frida_wake_agent (void)
+{
+  unsigned long sp, ti, top, p;
+  unsigned char * c;
+
+  asm volatile ("mov %0, sp" : "=r" (sp));
+  ti = sp & ~(THREAD_SIZE - 1);
+  top = ti + THREAD_SIZE;
+  for (c = (unsigned char *) (ti + sizeof (struct thread_info)); c < (unsigned char *) (sp - 64); c++)
+    *c = 0xa5;
+
+  frida_agent.wake ();
+
+  for (c = (unsigned char *) (ti + sizeof (struct thread_info)); c < (unsigned char *) top; c++)
+  {
+    if (*c != 0xa5)
+      break;
+  }
+  p = (unsigned long) c;
+  printk (KERN_INFO "frida: stack peak %lu of %lu bytes\\n", top - p, (unsigned long) THREAD_SIZE);
+}'''),
 ])
 
 patch('src/barebone/agent/linux/frida-kmod.c', [
