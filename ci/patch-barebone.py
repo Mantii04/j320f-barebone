@@ -235,10 +235,10 @@ user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
 
   printk (KERN_INFO "frida: user_mode_thread fn=%p arg=%p flags=%lx caller=%p\\n",
       fn, arg, flags, __builtin_return_address (0));
-  if (((unsigned long) fn & 0xfff) == 0)
   {
-    /* Never a legitimate function pointer. Fault on purpose so the Oops
-       register dump keeps fn in r0, arg in r1 and flags in r2. */
+    /* Fault on purpose so the Oops register dump keeps fn in r0, arg in r1
+       and flags in r2: it shows whether this shim runs at all on the way to
+       the ret_from_fork crash. */
     *(volatile unsigned long *) 0 = (unsigned long) fn;
   }
   result = kernel_thread (fn, arg, flags);
