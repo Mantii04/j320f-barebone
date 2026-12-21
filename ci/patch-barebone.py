@@ -161,6 +161,26 @@ frida_fill_kernel_addresses ('''),
       *(unsigned long *) (agent->base + symbol->st_value) = address;'''),
 ])
 
+patch('src/barebone/agent/linux/frida-kmod.c', [
+    ('''  agent->base = frida_alloc_code (agent->size);
+  if (agent->base == NULL)
+    return -ENOMEM;
+  memset (agent->base, 0, agent->size);''', '''  agent->base = frida_alloc_code (agent->size);
+  if (agent->base == NULL)
+    return -ENOMEM;
+  printk (KERN_INFO "frida: agent at %p (%lu bytes)\\n", agent->base, (unsigned long) agent->size);
+  memset (agent->base, 0, agent->size);'''),
+
+    ('''      if (address == 0)
+        address = frida_resolve_kernel_address (frida_kernel_symbol_alias (name + 1));
+      if (address == 0)''', '''      if (address == 0)
+        address = frida_resolve_kernel_address (frida_kernel_symbol_alias (name + 1));
+      if (address != 0 && frida_kernel_symbol_alias (name + 1) != name + 1)
+        printk (KERN_INFO "frida: %s -> %s = %p\\n", name + 1,
+            frida_kernel_symbol_alias (name + 1), (void *) (uintptr_t) address);
+      if (address == 0)'''),
+])
+
 # ---------------------------------------------------------------------------
 # Agent: native.rs
 # ---------------------------------------------------------------------------
