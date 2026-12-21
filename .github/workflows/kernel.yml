@@ -9,7 +9,7 @@ env:
   KERNEL_REPO: lineage-j3xnlte/android_kernel_samsung_sharkls
   KERNEL_COMMIT: 0502c3a5bb4de36a399ad075fe945761428a5a2c
   CROSS: arm-linux-gnueabi-
-  KERNEL_LOCALVERSION: "-barebone-gcc13"
+  KERNEL_LOCALVERSION: "-bb16k-gcc13"
 
 jobs:
   barebone:
@@ -78,6 +78,8 @@ jobs:
             curl -fsSL "$base/$p" -o "/tmp/$p" && patch -p1 --forward --batch < "/tmp/$p" || echo "skipped $p"
           done
           make ARCH=arm CROSS_COMPILE=${CROSS} HOSTCFLAGS="-fcommon -O2 -Wall" j3xlte_defconfig
+          sed -i 's/^#define THREAD_SIZE_ORDER.*/#define THREAD_SIZE_ORDER\t2/' arch/arm/include/asm/thread_info.h
+          grep -n THREAD_SIZE_ORDER arch/arm/include/asm/thread_info.h
           sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"${KERNEL_LOCALVERSION}\"|" .config
           make ARCH=arm CROSS_COMPILE=${CROSS} HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
