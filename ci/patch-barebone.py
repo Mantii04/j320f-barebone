@@ -297,6 +297,19 @@ patch('src/barebone/agent/src/lib.rs', [
 ])
 
 # ---------------------------------------------------------------------------
+# Boot probe: reboot if the kernel reaches the end of start_kernel
+# ---------------------------------------------------------------------------
+
+patch('init/main.c', [
+    ("""	/* Do the rest non-__init'ed, we're now alive */
+	rest_init();""", """	panic_timeout = 10;
+	panic ("frida probe: the kernel reached the end of start_kernel");
+
+	/* Do the rest non-__init'ed, we're now alive */
+	rest_init();"""),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: Makefile arm/32 target
 # ---------------------------------------------------------------------------
 
