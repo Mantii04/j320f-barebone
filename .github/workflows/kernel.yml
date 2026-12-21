@@ -8,7 +8,7 @@ env:
   FRIDA_VERSION: "17.32.1"
   KERNEL_REPO: lineage-j3xnlte/android_kernel_samsung_sharkls
   KERNEL_COMMIT: 0502c3a5bb4de36a399ad075fe945761428a5a2c
-  TOOLCHAIN_BIN: ${{ github.workspace }}/arm-linux-androideabi-4.9/bin
+  TOOLCHAIN_BIN: ${{ github.workspace }}/android-ndk-r10e/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin
 
 jobs:
   barebone:
@@ -51,10 +51,9 @@ jobs:
           sudo apt-get install -y clang-19 lld-19
           echo "CC=clang-19" >> "$GITHUB_ENV"
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
-          curl -fsSL -o gcc.tar.gz "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/master.tar.gz"
-          mkdir -p arm-linux-androideabi-4.9
-          tar -xzf gcc.tar.gz -C arm-linux-androideabi-4.9
-          arm-linux-androideabi-4.9/bin/arm-linux-androideabi-gcc -v 2>&1 | tail -2
+          curl -fsSL -o ndk.zip https://dl.google.com/android/repository/android-ndk-r10e-linux-x86_64.zip
+          unzip -q ndk.zip
+          android-ndk-r10e/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-gcc --version | head -1
 
       - name: Rust nightly
         run: |
