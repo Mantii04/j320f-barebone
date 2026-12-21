@@ -105,6 +105,15 @@ jobs:
           make -C src/barebone/agent/linux agent ARCH=arm BITS=32 \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR" AGENT_CC=clang-19
 
+      - name: Keep an unstripped agent for symbolising
+        working-directory: frida-core/src/barebone/agent/linux
+        run: |
+          export PATH="$NDK_BIN:$PATH"
+          image=../target-linux-arm/armv7a-unknown-none-pic/release/frida-barebone-agent
+          cp "$image" frida-agent-debug.elf
+          arm-linux-androideabi-strip --strip-debug "$image"
+          ls -la frida-agent-debug.elf "$image"
+
       - name: Build the frida-agent.ko against the kernel
         working-directory: frida-core
         env:
@@ -125,6 +134,7 @@ jobs:
           mkdir -p out
           cp frida-core/src/barebone/agent/linux/*.ko out/ 2>/dev/null || true
           cp frida-core/src/barebone/agent/linux/frida-agent.elf out/ 2>/dev/null || true
+          cp frida-core/src/barebone/agent/linux/frida-agent-debug.elf out/ 2>/dev/null || true
           cp kernel/arch/arm/boot/zImage out/ 2>/dev/null || true
           cp kernel/Module.symvers out/ 2>/dev/null || true
           ls -la out
