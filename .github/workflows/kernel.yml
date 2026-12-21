@@ -107,6 +107,22 @@ jobs:
           make -j"$(nproc)"
           ls -la build/bindings/gumjs/devkit
 
+      - name: Patch the agent for the 3.10 kernel
+        working-directory: frida-core
+        run: |
+          python3 - <<'PY'
+          p = 'src/barebone/agent/src/linux/native.rs'
+          s = open(p).read()
+          for old, new in [
+              ('#[link_name = "frida_k_prepare_to_wait_event"]', '#[link_name = "frida_k_prepare_to_wait"]'),
+              ('#[link_name = "frida_k_ktime_get_mono_fast_ns"]', '#[link_name = "frida_k_ktime_get"]'),
+          ]:
+              assert old in s, old
+              s = s.replace(old, new)
+          open(p, 'w').write(s)
+          print('patched', p)
+          PY
+
       - name: Build the barebone agent image (arm)
         working-directory: frida-core
         env:
