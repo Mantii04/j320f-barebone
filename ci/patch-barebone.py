@@ -157,6 +157,9 @@ frida_fill_kernel_addresses ('''),
 #include <linux/ktime.h>
 #include <linux/mm.h>
 #include <linux/sched.h>
+#include <linux/tracepoint.h>
+
+static void frida_leave_a_trail (const char * text, int len);
 
 /* 3.10 has no get_task_exe_file(), file_path() or ktime_get_real_ts64(),
  * so give the agent the same contract under those names. */
@@ -241,18 +244,57 @@ user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
         "call %d fn=%08lx arg=%08lx flags=%lx caller=%08lx\\n", calls,
         (unsigned long) fn, (unsigned long) arg, (unsigned long) flags,
         (unsigned long) __builtin_return_address (0));
-    struct file * f = filp_open ("/data/local/tmp/umt.txt",
-        O_WRONLY | O_CREAT | O_APPEND | O_SYNC, 0644);
-    if (!IS_ERR (f))
-      {
-        loff_t pos = 0;
-        kernel_write (f, buf, len, &pos);
-        vfs_fsync (f, 1);
-        filp_close (f, NULL);
-      }
+    frida_leave_a_trail (buf, len);
   }
 
   return kernel_thread (fn, arg, flags);
+}
+
+static void
+frida_leave_a_trail (const char * text, int len)
+{
+  struct file * f = filp_open ("/data/local/tmp/umt.txt",
+      O_WRONLY | O_CREAT | O_APPEND | O_SYNC, 0644);
+
+  if (!IS_ERR (f))
+    {
+      loff_t pos = 0;
+      kernel_write (f, text, len, &pos);
+      vfs_fsync (f, 1);
+      filp_close (f, NULL);
+    }
+}
+
+/* Every kernel-thread fork writes the parent, the child and the child's
+ * initial context to disk, so a crash cannot take the evidence with it. */
+static void
+frida_on_fork (void * data, struct task_struct * parent, struct task_struct * child)
+{
+  char buf[256];
+  int len;
+
+  if ((child->flags & PF_KTHREAD) == 0)
+    return;
+
+  len = snprintf (buf, sizeof (buf),
+      "fork parent=%s/%d child=%s/%d r4=%08lx r5=%08lx pc=%08lx\\n",
+      parent->comm, parent->pid, child->comm, child->pid,
+      (unsigned long) child->thread.cpu_context.r4,
+      (unsigned long) child->thread.cpu_context.r5,
+      (unsigned long) child->thread.cpu_context.pc);
+  frida_leave_a_trail (buf, len);
+}
+
+static void
+frida_watch_forks (void)
+{
+  char buf[96];
+  void * tp = (void *) kallsyms_lookup_name ("__tracepoint_sched_process_fork");
+  int len = snprintf (buf, sizeof (buf), "init tracepoint=%08lx\\n", (unsigned long) tp);
+
+  frida_leave_a_trail (buf, len);
+  if (tp != NULL)
+    tracepoint_probe_register (tp, frida_on_fork, NULL);
 }
 
 static const struct frida_layout_entry frida_kmod_layout[] ='''),
@@ -270,6 +312,11 @@ static const struct frida_layout_entry frida_kmod_layout[] ='''),
 
     ('#include <linux/version.h>\n',
      '#include <linux/version.h>\n#include <linux/thread_info.h>\n'),
+
+    ('''  frida_start_agent (&frida_agent);''',
+     '''  frida_watch_forks ();
+
+  frida_start_agent (&frida_agent);'''),
 
     ('''static void __nocfi
 frida_wake_agent (void)
