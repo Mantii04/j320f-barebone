@@ -107,6 +107,20 @@ jobs:
           make -j"$(nproc)"
           ls -la build/bindings/gumjs/devkit
 
+      - name: Patch the agent for the 3.10 kernel
+        working-directory: frida-core
+        run: |
+          python3 - <<'PY'
+          p = 'src/barebone/agent/src/linux/native.rs'
+          s = open(p).read()
+          old = "#[cfg(target_arch = \"arm\")]\npub fn current_task() -> u64 {\n    let task: u32;\n    unsafe {\n        core::arch::asm!(\"mrc p15, 0, {}, c13, c0, 3\", out(reg) task, options(nomem, nostack));\n    }\n    task as u64\n}"
+          new = "#[cfg(target_arch = \"arm\")]\npub fn current_task() -> u64 {\n    let sp: u32;\n    unsafe {\n        core::arch::asm!(\"mov {}, sp\", out(reg) sp, options(nomem, nostack));\n    }\n    let thread_info = (sp & !8191u32) as usize;\n    let task = unsafe { ((thread_info + 12) as *const u32).read() };\n    task as u64\n}"
+          assert old in s
+          s = s.replace(old, new)
+          open(p, 'w').write(s)
+          print('patched', p)
+          PY
+
       - name: Build the barebone agent image (arm)
         working-directory: frida-core
         env:
