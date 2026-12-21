@@ -228,26 +228,30 @@ int
 user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
 {
   static int (* kernel_thread) (int (*) (void *), void *, unsigned long);
-  int result;
+  static int calls;
 
   if (kernel_thread == NULL)
     kernel_thread = (void *) kallsyms_lookup_name ("kernel_thread");
 
-  printk (KERN_INFO "frida: user_mode_thread fn=%p arg=%p flags=%lx caller=%p\\n",
-      fn, arg, flags, __builtin_return_address (0));
+  /* A crash takes the log with it, so leave the trail on disk instead. */
+  calls++;
   {
-    static int calls;
-    calls++;
-    /* Fault on purpose on the second call so the Oops register dump keeps
-       fn in r0, arg in r1 and flags in r2 for the call that follows the
-       first one, which is where the ret_from_fork crash must come from. */
-    if (calls == 2)
-      *(volatile unsigned long *) 0 = (unsigned long) fn;
+    char buf[160];
+    int len = snprintf (buf, sizeof (buf),
+        "call %d fn=%08lx arg=%08lx flags=%lx caller=%08lx\n", calls,
+        (unsigned long) fn, (unsigned long) arg, (unsigned long) flags,
+        (unsigned long) __builtin_return_address (0));
+    struct file * f = filp_open ("/data/local/tmp/umt.txt",
+        O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (!IS_ERR (f))
+      {
+        loff_t pos = 0;
+        kernel_write (f, buf, len, &pos);
+        filp_close (f, NULL);
+      }
   }
-  result = kernel_thread (fn, arg, flags);
-  printk (KERN_INFO "frida: user_mode_thread -> %d\\n", result);
 
-  return result;
+  return kernel_thread (fn, arg, flags);
 }
 
 static const struct frida_layout_entry frida_kmod_layout[] ='''),
