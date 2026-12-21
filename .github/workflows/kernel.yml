@@ -64,10 +64,6 @@ jobs:
         run: |
           export PATH="$NDK_BIN:$PATH"
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xnlte_defconfig
-          # 16 KiB kernel stacks: the barebone agent needs more than the arm default of 8 KiB
-          script='s/^#define THREAD_SIZE_ORDER\s*1$/#define THREAD_SIZE_ORDER\t2/'
-          sed -i "$script" arch/arm/include/asm/thread_info.h
-          grep -E 'THREAD_SIZE(_ORDER)?\b' arch/arm/include/asm/thread_info.h | head -3
           # smaller zImage so it stays inside the stock boot image layout
           scripts/config --disable KERNEL_GZIP --enable KERNEL_LZMA
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" olddefconfig
