@@ -238,7 +238,7 @@ user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
   {
     char buf[160];
     int len = snprintf (buf, sizeof (buf),
-        "call %d fn=%08lx arg=%08lx flags=%lx caller=%08lx\n", calls,
+        "call %d fn=%08lx arg=%08lx flags=%lx caller=%08lx\\n", calls,
         (unsigned long) fn, (unsigned long) arg, (unsigned long) flags,
         (unsigned long) __builtin_return_address (0));
     struct file * f = filp_open ("/data/local/tmp/umt.txt",
