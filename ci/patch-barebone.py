@@ -228,11 +228,17 @@ int
 user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
 {
   static int (* kernel_thread) (int (*) (void *), void *, unsigned long);
+  int result;
 
   if (kernel_thread == NULL)
     kernel_thread = (void *) kallsyms_lookup_name ("kernel_thread");
 
-  return kernel_thread (fn, arg, flags);
+  printk (KERN_INFO "frida: user_mode_thread fn=%p arg=%p flags=%lx caller=%p\n",
+      fn, arg, flags, __builtin_return_address (0));
+  result = kernel_thread (fn, arg, flags);
+  printk (KERN_INFO "frida: user_mode_thread -> %d\n", result);
+
+  return result;
 }
 
 static const struct frida_layout_entry frida_kmod_layout[] ='''),
