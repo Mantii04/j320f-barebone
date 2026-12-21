@@ -43,16 +43,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential meson ninja-build pkg-config wget \
-            bc bison flex libssl-dev libncurses-dev rsync kmod cpio unzip gperf
+            bc bison flex libssl-dev libncurses-dev rsync kmod cpio unzip gperf \
+            libc6-i386 lib32z1 lib32stdc++6
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
           sudo apt-get install -y clang-19 lld-19
           echo "CC=clang-19" >> "$GITHUB_ENV"
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
-          curl -fsSL -o gcc.tar.gz "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-eabi-4.9/+archive/android-7.1.2_r36.tar.gz"
+          curl -fsSL -o gcc.tar.gz "https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-eabi-4.9/archive/refs/heads/lineage-14.1.tar.gz"
           mkdir -p arm-eabi-4.9
-          tar -xzf gcc.tar.gz -C arm-eabi-4.9
+          tar -xzf gcc.tar.gz -C arm-eabi-4.9 --strip-components=1
           arm-eabi-4.9/bin/arm-eabi-gcc -v 2>&1 | tail -2
 
       - name: Rust nightly
