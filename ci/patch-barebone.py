@@ -69,7 +69,8 @@ frida_kernel_symbol_alias (const char * name)
   static const char * const aliases[][2] =
   {
     { "prepare_to_wait_event", "prepare_to_wait" },
-    { "ktime_get_mono_fast_ns", "ktime_get" },
+    { "ktime_get_mono_fast_ns", "frida_ktime_get_mono_fast_ns" },
+    { "getnstimeofday64", "ktime_get_real_ts64" },
     { "_printk", "printk" },
     { "copy_from_kernel_nofault", "probe_kernel_read" },
     { "kthread_use_mm", "use_mm" },
@@ -153,6 +154,7 @@ frida_fill_kernel_addresses ('''),
     ('''static const struct frida_layout_entry frida_kmod_layout[] =''', '''#include <linux/dcache.h>
 #include <linux/fs.h>
 #include <linux/time.h>
+#include <linux/ktime.h>
 
 /* 3.10 has no get_task_exe_file(), file_path() or ktime_get_real_ts64(),
  * so give the agent the same contract under those names. */
@@ -188,6 +190,16 @@ ktime_get_real_ts64 (void * ts)
   getnstimeofday (&now);
   ((u64 *) ts)[0] = (u64) now.tv_sec;
   ((u64 *) ts)[1] = (u64) now.tv_nsec;
+}
+
+/* ktime_get() returns ktime_t through a hidden pointer under this GCC's ABI,
+ * so the agent's no-argument u64 slot cannot call it directly: it would write
+ * the result through whatever r0 happens to hold. This shim has the plain
+ * scalar ABI the agent expects. */
+unsigned long long
+frida_ktime_get_mono_fast_ns (void)
+{
+  return ktime_to_ns (ktime_get ());
 }
 
 static const struct frida_layout_entry frida_kmod_layout[] ='''),
