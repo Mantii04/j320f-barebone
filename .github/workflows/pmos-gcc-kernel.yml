@@ -1,0 +1,71 @@
+name: kernel-modern-gcc
+
+# Rebuilds the running kernel's exact source (0502c3a) with a modern GCC,
+# the same way the postmarketOS j3xlte port (which boots on this hardware) does.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pmos-gcc-kernel.yml'
+      - 'ci/gcc-patches/**'
+
+env:
+  KERNEL_REPO: lineage-j3xnlte/android_kernel_samsung_sharkls
+  KERNEL_COMMIT: 0502c3a5bb4de36a399ad075fe945761428a5a2c
+  CROSS: arm-linux-gnueabi-
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out the pipeline
+        uses: actions/checkout@v4
+
+      - name: Check out kernel at the running commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.KERNEL_REPO }}
+          ref: ${{ env.KERNEL_COMMIT }}
+          fetch-depth: 1
+          path: kernel
+
+      - name: Toolchain and host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabi build-essential bc bison flex \
+            libssl-dev libncurses-dev rsync kmod cpio unzip gperf patch
+          ${CROSS}gcc --version | head -1
+
+      - name: Apply the gcc compatibility patches used by the pmOS j3xlte port
+        working-directory: kernel
+        run: |
+          set -x
+          base=https://raw.githubusercontent.com/fernandomcrsilva/Phone-as-a-homelab/main/ports/samsung-j3xlte/linux-samsung-j3xlte
+          for p in gcc7-give-up-on-ilog2-const-optimizations.patch \
+                   gcc8-fix-put-user.patch \
+                   gcc10-extern_YYLOC_global_declaration.patch \
+                   linux3.0-8933-1-replace-Sun-Solaris-style-flag-on-section.patch \
+                   linux3.4-fix-piggy.gzip.S.patch \
+                   fix_recordmcount.patch; do
+            curl -fsSL "$base/$p" -o "/tmp/$p" && patch -p1 --forward --batch < "/tmp/$p" || echo "skipped $p"
+          done
+
+      - name: Configure and build the kernel
+        working-directory: kernel
+        run: |
+          make ARCH=arm CROSS_COMPILE=${CROSS} HOSTCFLAGS="-fcommon -O2 -Wall" j3xlte_defconfig
+          time make ARCH=arm CROSS_COMPILE=${CROSS} HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage
+
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp kernel/arch/arm/boot/zImage out/ || true
+          cp kernel/vmlinux out/ || true
+          ls -la out
+          arm-linux-gnueabi-size out/vmlinux 2>/dev/null | tail -1 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j320f-kernel-modern-gcc
+          path: out/
