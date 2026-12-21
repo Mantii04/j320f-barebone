@@ -358,6 +358,33 @@ asmlinkage void __init start_kernel(void)
 }"""),
     ], base=kernel_root)
 
+    patch('arch/arm/boot/compressed/misc.c', [
+        ("""	}
+
+	output_data		= (unsigned char *)output_start;""", """	}
+
+	{
+		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
+		unsigned long i;
+		for (i = 0x200; i != 0x300; i++)
+			fb[i] = 0x07ff;
+	}
+
+	output_data		= (unsigned char *)output_start;"""),
+        ("""void error(char *x)
+{
+	arch_error(x);""", """void error(char *x)
+{
+	{
+		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
+		unsigned long i;
+		for (i = 0x700; i != 0x800; i++)
+			fb[i] = 0xfd20;
+	}
+
+	arch_error(x);"""),
+    ], base=kernel_root)
+
     # MMU is on here: the framebuffer is lowmem at 0xdeb74000.
     patch('arch/arm/kernel/head-common.S', [
         ("""	b	start_kernel
