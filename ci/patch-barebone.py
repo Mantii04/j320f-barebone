@@ -242,11 +242,12 @@ user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
         (unsigned long) fn, (unsigned long) arg, (unsigned long) flags,
         (unsigned long) __builtin_return_address (0));
     struct file * f = filp_open ("/data/local/tmp/umt.txt",
-        O_WRONLY | O_CREAT | O_APPEND, 0644);
+        O_WRONLY | O_CREAT | O_APPEND | O_SYNC, 0644);
     if (!IS_ERR (f))
       {
         loff_t pos = 0;
         kernel_write (f, buf, len, &pos);
+        vfs_fsync (f, 1);
         filp_close (f, NULL);
       }
   }
