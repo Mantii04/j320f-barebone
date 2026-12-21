@@ -254,17 +254,17 @@ static void
 frida_leave_a_trail (const char * text, int len)
 {
   struct file * f = filp_open ("/data/local/tmp/umt.txt",
-      O_WRONLY | O_CREAT | O_APPEND | O_SYNC, 0644);
+      O_WRONLY | O_CREAT, 0644);
 
   if (IS_ERR (f))
     printk (KERN_INFO "frida: trail open failed %ld\\n", PTR_ERR (f));
   else
     {
-      loff_t pos = 0;
+      loff_t pos = i_size_read (f->f_inode);
       int written = kernel_write (f, text, len, &pos);
       vfs_fsync (f, 1);
       filp_close (f, NULL);
-      printk (KERN_INFO "frida: trail wrote %d of %d\\n", written, len);
+      printk (KERN_INFO "frida: trail wrote %d of %d at %lld\\n", written, len, pos);
     }
 }
 
