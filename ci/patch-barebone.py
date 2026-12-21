@@ -149,6 +149,48 @@ patch('src/barebone/agent/linux/frida-kmod.c', [
 frida_fill_kernel_addresses (''', ALIASES.lstrip('\n') + '''static void
 frida_fill_kernel_addresses ('''),
 
+    ('''static const struct frida_layout_entry frida_kmod_layout[] =''', '''#include <linux/dcache.h>
+#include <linux/fs.h>
+#include <linux/time.h>
+
+/* 3.10 has no get_task_exe_file(), file_path() or ktime_get_real_ts64(),
+ * so give the agent the same contract under those names. */
+struct file *
+get_task_exe_file (struct task_struct * task)
+{
+  struct file * exe_file = NULL;
+  struct mm_struct * mm = get_task_mm (task);
+
+  if (mm != NULL)
+  {
+    down_read (&mm->mmap_sem);
+    if (mm->exe_file != NULL)
+      exe_file = get_file (mm->exe_file);
+    up_read (&mm->mmap_sem);
+    mmput (mm);
+  }
+
+  return exe_file;
+}
+
+char *
+file_path (struct file * file, char * buf, int buflen)
+{
+  return d_path (&file->f_path, buf, buflen);
+}
+
+void
+ktime_get_real_ts64 (void * ts)
+{
+  struct timespec now;
+
+  getnstimeofday (&now);
+  ((u64 *) ts)[0] = (u64) now.tv_sec;
+  ((u64 *) ts)[1] = (u64) now.tv_nsec;
+}
+
+static const struct frida_layout_entry frida_kmod_layout[] ='''),
+
     ('  unsigned int section_index, i;\n\n  section = frida_find_section (elf, ".kernel_addrs");',
      '  unsigned int section_index, i;\n  u64 address;\n\n  section = frida_find_section (elf, ".kernel_addrs");'),
 
@@ -168,7 +210,7 @@ patch('src/barebone/agent/linux/frida-kmod.c', [
   memset (agent->base, 0, agent->size);''', '''  agent->base = frida_alloc_code (agent->size);
   if (agent->base == NULL)
     return -ENOMEM;
-  printk (KERN_INFO "frida: agent at %p (%lu bytes)\\n", agent->base, (unsigned long) agent->size);
+  printk (KERN_INFO "frida: agent at 0x%lx (%lu bytes)\\n", (unsigned long) agent->base, (unsigned long) agent->size);
   memset (agent->base, 0, agent->size);'''),
 
     ('''      if (address == 0)
@@ -176,8 +218,8 @@ patch('src/barebone/agent/linux/frida-kmod.c', [
       if (address == 0)''', '''      if (address == 0)
         address = frida_resolve_kernel_address (frida_kernel_symbol_alias (name + 1));
       if (address != 0 && frida_kernel_symbol_alias (name + 1) != name + 1)
-        printk (KERN_INFO "frida: %s -> %s = %p\\n", name + 1,
-            frida_kernel_symbol_alias (name + 1), (void *) (uintptr_t) address);
+        printk (KERN_INFO "frida: %s -> %s = 0x%lx\\n", name + 1,
+            frida_kernel_symbol_alias (name + 1), (unsigned long) address);
       if (address == 0)'''),
 ])
 
