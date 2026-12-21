@@ -136,6 +136,7 @@ jobs:
           cp frida-core/src/barebone/agent/linux/frida-agent.elf out/ 2>/dev/null || true
           cp frida-core/src/barebone/agent/linux/frida-agent-debug.elf out/ 2>/dev/null || true
           cp kernel/arch/arm/boot/zImage out/ 2>/dev/null || true
+          cp kernel/vmlinux out/ 2>/dev/null || true
           cp kernel/Module.symvers out/ 2>/dev/null || true
           ls -la out
 

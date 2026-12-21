@@ -279,6 +279,9 @@ patch('src/barebone/agent/src/lib.rs', [
                 kernel::log ("frida: enumerate processes\\0");
                 Some(handle_enumerate_processes(payload_variant))
             }'''),
+
+    ('        let processes = g_variant_builder_end(builder);',
+     '        kernel::log ("frida: enumerated\\0");\n        let processes = g_variant_builder_end(builder);'),
 ])
 
 # ---------------------------------------------------------------------------
