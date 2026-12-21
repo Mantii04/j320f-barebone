@@ -303,12 +303,11 @@ patch('src/barebone/agent/src/lib.rs', [
 
 if kernel_root is not None:
     patch('init/main.c', [
-        ("""	/* Do the rest non-__init'ed, we're now alive */
-	rest_init();""", """	panic_timeout = 10;
-	panic ("frida probe: the kernel reached the end of start_kernel");
-
-	/* Do the rest non-__init'ed, we're now alive */
-	rest_init();"""),
+        ("""asmlinkage void __init start_kernel(void)
+{""", """asmlinkage void __init start_kernel(void)
+{
+	panic_timeout = 10;
+	panic ("frida probe: start_kernel entered");"""),
     ], base=kernel_root)
 
 # ---------------------------------------------------------------------------
