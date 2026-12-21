@@ -311,15 +311,15 @@ if kernel_root is not None:
 	volatile unsigned short * fb = (volatile unsigned short *) 0xdeb74000;
 	unsigned long i;
 
-	for (i = 0; i != 0x8000; i++)
+	for (i = 0; i != 0x100; i++)
 		fb[offset + i] = color;
 }
 
 asmlinkage void __init start_kernel(void)
 {
-	frida_probe (0x8000, 0xf800);"""),
+	frida_probe (0x100, 0xf800);"""),
         ("""	/* Do the rest non-__init'ed, we're now alive */
-	rest_init();""", """	frida_probe (0x10000, 0x07e0);
+	rest_init();""", """	frida_probe (0x200, 0x07e0);
 
 	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();"""),
@@ -327,7 +327,7 @@ asmlinkage void __init start_kernel(void)
 {
 	kernel_init_freeable();""", """static int __ref kernel_init(void *unused)
 {
-	frida_probe (0x18000, 0x001f);
+	frida_probe (0x300, 0x001f);
 	kernel_init_freeable();"""),
     ], base=kernel_root)
 
@@ -339,7 +339,7 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0; i != 0x8000; i++)
+		for (i = 0; i != 0x100; i++)
 			fb[i] = 0xffff;
 	}
 
