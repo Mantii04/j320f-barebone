@@ -317,9 +317,9 @@ if kernel_root is not None:
 
 asmlinkage void __init start_kernel(void)
 {
-	frida_probe (0x100, 0xf800);"""),
+	frida_probe (0x300, 0xf800);"""),
         ("""	/* Do the rest non-__init'ed, we're now alive */
-	rest_init();""", """	frida_probe (0x200, 0x07e0);
+	rest_init();""", """	frida_probe (0x400, 0x07e0);
 
 	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();"""),
@@ -327,7 +327,7 @@ asmlinkage void __init start_kernel(void)
 {
 	kernel_init_freeable();""", """static int __ref kernel_init(void *unused)
 {
-	frida_probe (0x300, 0x001f);
+	frida_probe (0x500, 0x001f);
 	kernel_init_freeable();"""),
     ], base=kernel_root)
 
@@ -344,6 +344,32 @@ asmlinkage void __init start_kernel(void)
 	}
 
 	output_data		= (unsigned char *)output_start;"""),
+    ], base=kernel_root)
+
+    patch('arch/arm/boot/compressed/misc.c', [
+        ("""		putstr(" done, booting the kernel.\\n");
+}""", """		putstr(" done, booting the kernel.\\n");
+	{
+		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
+		unsigned long i;
+		for (i = 0x100; i != 0x200; i++)
+			fb[i] = 0xffe0;
+	}
+}"""),
+    ], base=kernel_root)
+
+    # MMU is on here: the framebuffer is lowmem at 0xdeb74000.
+    patch('arch/arm/kernel/head-common.S', [
+        ("""	b	start_kernel
+ENDPROC(__mmap_switched)""", """	movw	r4, #0x4000
+	movt	r4, #0xdeb7
+	mov	r5, #0x100
+	movw	r3, #0xf81f
+1:	strh	r3, [r4], #2
+	subs	r5, r5, #1
+	bne	1b
+	b	start_kernel
+ENDPROC(__mmap_switched)"""),
     ], base=kernel_root)
 
 # ---------------------------------------------------------------------------
