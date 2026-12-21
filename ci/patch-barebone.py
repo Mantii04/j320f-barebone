@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+# Adapts frida-core 17.32.1's barebone agent to the J320F kernel (3.10.100, armv7).
+#
+# Usage: python3 ci/patch-barebone.py <frida-core checkout>
+
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1] if len(sys.argv) > 1 else 'frida-core')
+
+
+def patch(rel, subs):
+    p = root / rel
+    s = p.read_text()
+    for old, new in subs:
+        assert old in s, (rel, old[:100])
+        s = s.replace(old, new, 1)
+    p.write_text(s)
+    print('patched', p)
+
+
+# ---------------------------------------------------------------------------
+# Kernel module: frida-kmod.c
+# ---------------------------------------------------------------------------
+
+COMPAT = r'''
+#if LINUX_VERSION_CODE < KERNEL_VERSION (4, 0, 0)
+# define kasan_reset_tag(x) (x)
+# define __pa_symbol(x) __pa((unsigned long) (x))
+# define __nocfi
+# define refcount_t atomic_t
+# define __poll_t unsigned int
+# ifndef EPOLLIN
+#  define EPOLLIN POLLIN
+#  define EPOLLOUT POLLOUT
+#  define EPOLLRDNORM POLLRDNORM
+#  define EPOLLWRNORM POLLWRNORM
+# endif
+int set_memory_ro (unsigned long addr, int numpages);
+int set_memory_rw (unsigned long addr, int numpages);
+int set_memory_x (unsigned long addr, int numpages);
+int set_memory_nx (unsigned long addr, int numpages);
+static inline void * frida_kvmalloc (size_t size, gfp_t flags)
+{
+  void * p = kmalloc (size, flags);
+  if (p == NULL)
+    p = __vmalloc (size, flags, PAGE_KERNEL);
+  return p;
+}
+# define kvmalloc(size, flags) frida_kvmalloc (size, flags)
+# define kvmalloc_array(n, size, flags) ((n) != 0 ? frida_kvmalloc ((n) * (size), flags) : NULL)
+# define kvzalloc(size, flags) frida_kvmalloc (size, (flags) | __GFP_ZERO)
+static inline void frida_kvfree (void * p)
+{
+  if (is_vmalloc_addr (p))
+    vfree (p);
+  else
+    kfree (p);
+}
+# define kvfree(p) frida_kvfree ((void *) (p))
+#endif
+'''
+
+ALIASES = r'''
+static const char *
+frida_kernel_symbol_alias (const char * name)
+{
+  static const char * const aliases[][2] =
+  {
+    { "prepare_to_wait_event", "prepare_to_wait" },
+    { "ktime_get_mono_fast_ns", "ktime_get" },
+    { "_printk", "printk" },
+    { "copy_from_kernel_nofault", "probe_kernel_read" },
+    { "kthread_use_mm", "use_mm" },
+    { "kthread_unuse_mm", "unuse_mm" },
+    { "__set_task_comm", "set_task_comm" },
+    { "arm_copy_to_user", "__copy_to_user" },
+    { "arm_copy_from_user", "__copy_from_user" },
+  };
+  unsigned int i;
+
+  for (i = 0; i != ARRAY_SIZE (aliases); i++)
+  {
+    if (strcmp (name, aliases[i][0]) == 0)
+      return aliases[i][1];
+  }
+
+  return name;
+}
+
+'''
+
+patch('src/barebone/agent/linux/frida-kmod.c', [
+    ('#include <linux/kasan.h>\n', ''),
+    ('#include <linux/set_memory.h>\n', ''),
+    ('#include <linux/sched/signal.h>\n', ''),
+
+    ('#include <linux/wait.h>\n', '#include <linux/wait.h>\n' + COMPAT),
+
+    ('''#elif defined (CONFIG_ARM64)
+# define FRIDA_R_ABSOLUTE R_AARCH64_ABS64
+# define FRIDA_R_RELATIVE R_AARCH64_RELATIVE
+#endif''', '''#elif defined (CONFIG_ARM64)
+# define FRIDA_R_ABSOLUTE R_AARCH64_ABS64
+# define FRIDA_R_RELATIVE R_AARCH64_RELATIVE
+#elif defined (CONFIG_ARM)
+# ifndef R_ARM_RELATIVE
+#  define R_ARM_RELATIVE 23
+# endif
+# define FRIDA_R_ABSOLUTE R_ARM_ABS32
+# define FRIDA_R_RELATIVE R_ARM_RELATIVE
+#endif'''),
+
+    ('  return __vmalloc (size, GFP_KERNEL);', '''#if LINUX_VERSION_CODE < KERNEL_VERSION (4, 0, 0)
+  return __vmalloc (size, GFP_KERNEL, PAGE_KERNEL_EXEC);
+#else
+  return __vmalloc (size, GFP_KERNEL);
+#endif'''),
+
+    ('''  frida_set_memory_ro_impl (start, n_pages);
+  frida_set_memory_x_impl (start, n_pages);''', '''  if (frida_set_memory_ro_impl != NULL)
+    frida_set_memory_ro_impl (start, n_pages);
+  if (frida_set_memory_x_impl != NULL)
+    frida_set_memory_x_impl (start, n_pages);'''),
+
+    ('''  frida_set_memory_nx_impl (start, n_pages);
+  frida_set_memory_rw_impl (start, n_pages);''', '''  if (frida_set_memory_nx_impl != NULL)
+    frida_set_memory_nx_impl (start, n_pages);
+  if (frida_set_memory_rw_impl != NULL)
+    frida_set_memory_rw_impl (start, n_pages);'''),
+
+    ('''  struct kprobe kp = { .symbol_name = name };
+  void * address;
+
+  if (register_kprobe (&kp) < 0)
+    return NULL;
+  address = kp.addr;
+  unregister_kprobe (&kp);
+
+  return frida_unseal_landing_pad (frida_rewind_to_function_entry (address));''',
+     '''  void * address = (void *) kallsyms_lookup_name (name);
+
+  if (address == NULL)
+    return NULL;
+
+  return frida_unseal_landing_pad (frida_rewind_to_function_entry (address));'''),
+
+    ('''static void
+frida_fill_kernel_addresses (''', ALIASES.lstrip('\n') + '''static void
+frida_fill_kernel_addresses ('''),
+
+    ('  unsigned int section_index, i;\n\n  section = frida_find_section (elf, ".kernel_addrs");',
+     '  unsigned int section_index, i;\n  u64 address;\n\n  section = frida_find_section (elf, ".kernel_addrs");'),
+
+    ('      *(unsigned long *) (agent->base + symbol->st_value) = frida_resolve_kernel_address (name + 1);',
+     '''      address = frida_resolve_kernel_address (name + 1);
+      if (address == 0)
+        address = frida_resolve_kernel_address (frida_kernel_symbol_alias (name + 1));
+      if (address == 0)
+        printk (KERN_WARNING "frida: kernel symbol %s unavailable\\n", name + 1);
+      *(unsigned long *) (agent->base + symbol->st_value) = address;'''),
+])
+
+# ---------------------------------------------------------------------------
+# Agent: native.rs
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/native.rs', [
+    # TPIDRPRW holds the per-CPU offset on 3.x, not the task: current lives in
+    # thread_info at the base of the kernel stack.
+    ('''#[cfg(target_arch = "arm")]
+pub fn current_task() -> u64 {
+    let task: u32;
+    unsafe {
+        core::arch::asm!("mrc p15, 0, {}, c13, c0, 3", out(reg) task, options(nomem, nostack));
+    }
+    task as u64
+}''', '''#[cfg(target_arch = "arm")]
+pub fn current_task() -> u64 {
+    let sp: u32;
+    unsafe {
+        core::arch::asm!("mov {}, sp", out(reg) sp, options(nomem, nostack));
+    }
+    let thread_info = (sp & !8191u32) as usize;
+    let task = unsafe { ((thread_info + 12) as *const u32).read() };
+    task as u64
+}'''),
+])
+
+# ---------------------------------------------------------------------------
+# Agent: Makefile arm/32 target
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/linux/Makefile', [
+    ('else\n$(error Unsupported ARCH', '''else ifeq ($(ARCH)-$(BITS),arm-32)
+RUST_TARGET ?= armv7a-unknown-none-pic
+SDK_ARCH ?= arm
+AGENT_RUSTFLAGS ?=
+AGENT_CFLAGS ?= --target=armv7a-none-eabi -mfloat-abi=soft -mfpu=none
+else
+$(error Unsupported ARCH'''),
+])

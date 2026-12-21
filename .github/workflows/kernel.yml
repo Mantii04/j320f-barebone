@@ -15,6 +15,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
+      - name: Check out the pipeline
+        uses: actions/checkout@v4
+
       - name: Check out kernel at the running commit
         uses: actions/checkout@v4
         with:
@@ -71,25 +74,6 @@ jobs:
         working-directory: frida-core
         run: python3 releng/deps.py sync sdk none-arm-softfloat_pic "$RUNNER_TEMP/sdk-none-arm-softfloat_pic"
 
-      - name: Add the arm target to the barebone Makefile
-        working-directory: frida-core
-        run: |
-          python3 - <<'PY'
-          p = 'src/barebone/agent/linux/Makefile'
-          s = open(p).read()
-          anchor = 'else\n$(error Unsupported ARCH'
-          arm = '''else ifeq ($(ARCH)-$(BITS),arm-32)
-          RUST_TARGET ?= armv7a-unknown-none-pic
-          SDK_ARCH ?= arm
-          AGENT_RUSTFLAGS ?=
-          AGENT_CFLAGS ?= --target=armv7a-none-eabi -mfloat-abi=soft -mfpu=none
-          '''
-          assert anchor in s
-          s = s.replace(anchor, arm + anchor)
-          open(p, 'w').write(s)
-          print(s[s.index('ifeq ($(ARCH)-$(BITS),x86-32)'):s.index('FRIDA_SDK ?=')])
-          PY
-
       - name: Grab frida-gum
         working-directory: frida-core
         run: |
@@ -107,19 +91,9 @@ jobs:
           make -j"$(nproc)"
           ls -la build/bindings/gumjs/devkit
 
-      - name: Patch the agent for the 3.10 kernel
+      - name: Patch barebone for the 3.10 kernel
         working-directory: frida-core
-        run: |
-          python3 - <<'PY'
-          p = 'src/barebone/agent/src/linux/native.rs'
-          s = open(p).read()
-          old = "#[cfg(target_arch = \"arm\")]\npub fn current_task() -> u64 {\n    let task: u32;\n    unsafe {\n        core::arch::asm!(\"mrc p15, 0, {}, c13, c0, 3\", out(reg) task, options(nomem, nostack));\n    }\n    task as u64\n}"
-          new = "#[cfg(target_arch = \"arm\")]\npub fn current_task() -> u64 {\n    let sp: u32;\n    unsafe {\n        core::arch::asm!(\"mov {}, sp\", out(reg) sp, options(nomem, nostack));\n    }\n    let thread_info = (sp & !8191u32) as usize;\n    let task = unsafe { ((thread_info + 12) as *const u32).read() };\n    task as u64\n}"
-          assert old in s
-          s = s.replace(old, new)
-          open(p, 'w').write(s)
-          print('patched', p)
-          PY
+        run: python3 "$GITHUB_WORKSPACE/ci/patch-barebone.py" .
 
       - name: Build the barebone agent image (arm)
         working-directory: frida-core
@@ -129,119 +103,6 @@ jobs:
         run: |
           make -C src/barebone/agent/linux agent ARCH=arm BITS=32 \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR" AGENT_CC=clang-19
-
-      - name: Patch the module for the 3.10 kernel
-        working-directory: frida-core
-        run: |
-          python3 - <<'PY'
-          p = 'src/barebone/agent/linux/frida-kmod.c'
-          s = open(p).read()
-
-          def sub(old, new):
-              global s
-              assert old in s, old
-              s = s.replace(old, new)
-
-          sub('#include <linux/kasan.h>\n', '')
-          sub('#include <linux/set_memory.h>\n', '')
-          sub('#include <linux/sched/signal.h>\n', '')
-
-          compat = '''#if LINUX_VERSION_CODE < KERNEL_VERSION (4, 0, 0)
-          # define kasan_reset_tag(x) (x)
-          # define __pa_symbol(x) __pa((unsigned long) (x))
-          # define __nocfi
-          # define refcount_t atomic_t
-          # define __poll_t unsigned int
-          # ifndef EPOLLIN
-          #  define EPOLLIN POLLIN
-          #  define EPOLLOUT POLLOUT
-          #  define EPOLLRDNORM POLLRDNORM
-          #  define EPOLLWRNORM POLLWRNORM
-          # endif
-          int set_memory_ro (unsigned long addr, int numpages);
-          int set_memory_rw (unsigned long addr, int numpages);
-          int set_memory_x (unsigned long addr, int numpages);
-          int set_memory_nx (unsigned long addr, int numpages);
-          static inline void * frida_kvmalloc (size_t size, gfp_t flags)
-          {
-            void * p = kmalloc (size, flags);
-            if (p == NULL)
-              p = __vmalloc (size, flags, PAGE_KERNEL);
-            return p;
-          }
-          # define kvmalloc(size, flags) frida_kvmalloc (size, flags)
-          # define kvmalloc_array(n, size, flags) ((n) != 0 ? frida_kvmalloc ((n) * (size), flags) : NULL)
-          # define kvzalloc(size, flags) frida_kvmalloc (size, (flags) | __GFP_ZERO)
-          static inline void frida_kvfree (void * p)
-          {
-            if (is_vmalloc_addr (p))
-              vfree (p);
-            else
-              kfree (p);
-          }
-          # define kvfree(p) frida_kvfree ((void *) (p))
-          #endif
-
-          '''
-          anchor = '#include <linux/wait.h>\n'
-          sub(anchor, anchor + compat)
-
-          sub('''#elif defined (CONFIG_ARM64)
-          # define FRIDA_R_ABSOLUTE R_AARCH64_ABS64
-          # define FRIDA_R_RELATIVE R_AARCH64_RELATIVE
-          #endif''', '''#elif defined (CONFIG_ARM64)
-          # define FRIDA_R_ABSOLUTE R_AARCH64_ABS64
-          # define FRIDA_R_RELATIVE R_AARCH64_RELATIVE
-          #elif defined (CONFIG_ARM)
-          # ifndef R_ARM_RELATIVE
-          #  define R_ARM_RELATIVE 23
-          # endif
-          # define FRIDA_R_ABSOLUTE R_ARM_ABS32
-          # define FRIDA_R_RELATIVE R_ARM_RELATIVE
-          #endif''')
-
-          sub('''  return __vmalloc (size, GFP_KERNEL);''', '''#if LINUX_VERSION_CODE < KERNEL_VERSION (4, 0, 0)
-            return __vmalloc (size, GFP_KERNEL, PAGE_KERNEL_EXEC);
-          #else
-            return __vmalloc (size, GFP_KERNEL);
-          #endif''')
-
-          sub('''  frida_set_memory_ro_impl (start, n_pages);
-            frida_set_memory_x_impl (start, n_pages);''', '''  if (frida_set_memory_ro_impl != NULL)
-              frida_set_memory_ro_impl (start, n_pages);
-            if (frida_set_memory_x_impl != NULL)
-              frida_set_memory_x_impl (start, n_pages);''')
-
-          sub('''  frida_set_memory_nx_impl (start, n_pages);
-            frida_set_memory_rw_impl (start, n_pages);''', '''  if (frida_set_memory_nx_impl != NULL)
-              frida_set_memory_nx_impl (start, n_pages);
-            if (frida_set_memory_rw_impl != NULL)
-              frida_set_memory_rw_impl (start, n_pages);''')
-
-          sub('''  struct kprobe kp = { .symbol_name = name };
-            void * address;
-
-            if (register_kprobe (&kp) < 0)
-              return NULL;
-            address = kp.addr;
-            unregister_kprobe (&kp);
-
-            return frida_unseal_landing_pad (frida_rewind_to_function_entry (address));''', '''  void * address = (void *) kallsyms_lookup_name (name);
-
-            if (address == NULL)
-              return NULL;
-
-            return frida_unseal_landing_pad (frida_rewind_to_function_entry (address));''')
-
-          sub("  const Elf_Shdr * section;\n  unsigned int section_index, i;\n\n  section = frida_find_section (elf, \".kernel_addrs\");", "  const Elf_Shdr * section;\n  unsigned int section_index, i;\n  u64 address;\n\n  section = frida_find_section (elf, \".kernel_addrs\");")
-
-          sub("      *(unsigned long *) (agent->base + symbol->st_value) = frida_resolve_kernel_address (name + 1);", "      address = frida_resolve_kernel_address (name + 1);\n      if (address == 0)\n        address = frida_resolve_kernel_address (frida_kernel_symbol_alias (name + 1));\n      *(unsigned long *) (agent->base + symbol->st_value) = address;")
-
-          sub("static void\nfrida_fill_kernel_addresses (", "static const char *\nfrida_kernel_symbol_alias (const char * name)\n{\n  static const char * const aliases[][2] =\n  {\n    { \"prepare_to_wait_event\", \"prepare_to_wait\" },\n    { \"ktime_get_mono_fast_ns\", \"ktime_get\" },\n    { \"_printk\", \"printk\" },\n  };\n  unsigned int i;\n\n  for (i = 0; i != ARRAY_SIZE (aliases); i++)\n  {\n    if (strcmp (name, aliases[i][0]) == 0)\n      return aliases[i][1];\n  }\n\n  return name;\n}\n\nstatic void\nfrida_fill_kernel_addresses (")
-
-          open(p, 'w').write(s)
-          print("patched", p)
-          PY
 
       - name: Build the frida-agent.ko against the kernel
         working-directory: frida-core
