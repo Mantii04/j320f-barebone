@@ -312,15 +312,15 @@ if kernel_root is not None:
 	volatile unsigned short * fb = (volatile unsigned short *) 0xdeb74000;
 	unsigned long i;
 
-	for (i = 0; i != 0x100; i++)
+	for (i = 0; i != 0x80000; i++)
 		fb[offset + i] = color;
 }
 
 asmlinkage void __init start_kernel(void)
 {
-	frida_probe (0x500, 0x0000);"""),
+	frida_probe (0, 0xf81f);"""),
         ("""	/* Do the rest non-__init'ed, we're now alive */
-	rest_init();""", """	frida_probe (0x600, 0x0000);
+	rest_init();""", """	frida_probe (0, 0x07ff);
 
 	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();"""),
@@ -328,7 +328,7 @@ asmlinkage void __init start_kernel(void)
 {
 	kernel_init_freeable();""", """static int __ref kernel_init(void *unused)
 {
-	frida_probe (0x700, 0x0000);
+	frida_probe (0, 0xfd20);
 	kernel_init_freeable();"""),
     ], base=kernel_root)
 
@@ -341,7 +341,7 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0; i != 0x800; i++)
+		for (i = 0; i != 0x80000; i++)
 			fb[i] = 0xffff;
 	}
 
@@ -354,8 +354,8 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0x100; i != 0x200; i++)
-			fb[i] = 0x0000;
+		for (i = 0; i != 0x80000; i++)
+			fb[i] = 0xf800;
 	}
 
 	output_data		= (unsigned char *)output_start;"""),
@@ -365,8 +365,8 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0x300; i != 0x400; i++)
-			fb[i] = 0x0000;
+		for (i = 0; i != 0x80000; i++)
+			fb[i] = 0x001f;
 	}
 }"""),
         # notch 2: an error() was hit
@@ -377,8 +377,8 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0x200; i != 0x300; i++)
-			fb[i] = 0x0000;
+		for (i = 0; i != 0x80000; i++)
+			fb[i] = 0x07e0;
 	}
 
 	arch_error(x);"""),
@@ -387,10 +387,10 @@ asmlinkage void __init start_kernel(void)
     # notch 4: MMU is on here, just before entering start_kernel
     patch('arch/arm/kernel/head-common.S', [
         ("""	b	start_kernel
-ENDPROC(__mmap_switched)""", """	movw	r4, #0x4800
+ENDPROC(__mmap_switched)""", """	movw	r4, #0x4000
 	movt	r4, #0xdeb7
-	mov	r5, #0x100
-	mov	r3, #0
+	ldr	r5, =0x80000
+	movw	r3, #0xffe0
 1:	strh	r3, [r4], #2
 	subs	r5, r5, #1
 	bne	1b

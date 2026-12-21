@@ -71,7 +71,7 @@ jobs:
         run: |
           export PATH="$TOOLCHAIN_BIN:$PATH"
           make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xlte_defconfig
-          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
+          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" KCFLAGS="-fno-pic -fno-pie" -j"$(nproc)" zImage modules
 
       - name: Build the none-arm barebone SDK from source
         working-directory: frida-core
