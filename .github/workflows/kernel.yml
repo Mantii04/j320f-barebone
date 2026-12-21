@@ -107,22 +107,6 @@ jobs:
           make -j"$(nproc)"
           ls -la build/bindings/gumjs/devkit
 
-      - name: Patch the agent for the 3.10 kernel
-        working-directory: frida-core
-        run: |
-          python3 - <<'PY'
-          p = 'src/barebone/agent/src/linux/native.rs'
-          s = open(p).read()
-          for old, new in [
-              ('#[link_name = "frida_k_prepare_to_wait_event"]', '#[link_name = "frida_k_prepare_to_wait"]'),
-              ('#[link_name = "frida_k_ktime_get_mono_fast_ns"]', '#[link_name = "frida_k_ktime_get"]'),
-          ]:
-              assert old in s, old
-              s = s.replace(old, new)
-          open(p, 'w').write(s)
-          print('patched', p)
-          PY
-
       - name: Build the barebone agent image (arm)
         working-directory: frida-core
         env:
@@ -234,6 +218,12 @@ jobs:
               return NULL;
 
             return frida_unseal_landing_pad (frida_rewind_to_function_entry (address));''')
+
+          sub("  const Elf_Shdr * section;\n  unsigned int section_index, i;\n\n  section = frida_find_section (elf, \".kernel_addrs\");", "  const Elf_Shdr * section;\n  unsigned int section_index, i;\n  u64 address;\n\n  section = frida_find_section (elf, \".kernel_addrs\");")
+
+          sub("      *(unsigned long *) (agent->base + symbol->st_value) = frida_resolve_kernel_address (name + 1);", "      address = frida_resolve_kernel_address (name + 1);\n      if (address == 0)\n        address = frida_resolve_kernel_address (frida_kernel_symbol_alias (name + 1));\n      *(unsigned long *) (agent->base + symbol->st_value) = address;")
+
+          sub("static void\nfrida_fill_kernel_addresses (", "static const char *\nfrida_kernel_symbol_alias (const char * name)\n{\n  static const char * const aliases[][2] =\n  {\n    { \"prepare_to_wait_event\", \"prepare_to_wait\" },\n    { \"ktime_get_mono_fast_ns\", \"ktime_get\" },\n  };\n  unsigned int i;\n\n  for (i = 0; i != ARRAY_SIZE (aliases); i++)\n  {\n    if (strcmp (name, aliases[i][0]) == 0)\n      return aliases[i][1];\n  }\n\n  return name;\n}\n\nstatic void\nfrida_fill_kernel_addresses (")
 
           open(p, 'w').write(s)
           print("patched", p)
