@@ -155,6 +155,8 @@ frida_fill_kernel_addresses ('''),
 #include <linux/fs.h>
 #include <linux/time.h>
 #include <linux/ktime.h>
+#include <linux/mm.h>
+#include <linux/sched.h>
 
 /* 3.10 has no get_task_exe_file(), file_path() or ktime_get_real_ts64(),
  * so give the agent the same contract under those names. */
@@ -200,6 +202,37 @@ unsigned long long
 frida_ktime_get_mono_fast_ns (void)
 {
   return ktime_to_ns (ktime_get ());
+}
+
+/* 3.10's get_user_pages() wants mmap_sem held by the caller, which is what
+ * the unlocked variant does for it. */
+long
+get_user_pages_unlocked (unsigned long start, unsigned long nr_pages,
+    struct page ** pages, unsigned int gup_flags)
+{
+  struct mm_struct * mm = current->mm;
+  long held;
+
+  down_read (&mm->mmap_sem);
+  held = get_user_pages (current, mm, start, nr_pages,
+      (gup_flags & FOLL_WRITE) != 0, 0, pages, NULL);
+  up_read (&mm->mmap_sem);
+
+  return held;
+}
+
+/* 3.10 has kernel_thread() but does not export it. Its child returns through
+ * ret_from_fork into ret_slow_syscall, so once the callee rewrites the pt_regs
+ * at the top of its stack it lands in userland, like user_mode_thread(). */
+int
+user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
+{
+  static int (* kernel_thread) (int (*) (void *), void *, unsigned long);
+
+  if (kernel_thread == NULL)
+    kernel_thread = (void *) kallsyms_lookup_name ("kernel_thread");
+
+  return kernel_thread (fn, arg, flags);
 }
 
 static const struct frida_layout_entry frida_kmod_layout[] ='''),
