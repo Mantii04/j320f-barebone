@@ -302,8 +302,9 @@ patch('src/barebone/agent/src/lib.rs', [
 # ---------------------------------------------------------------------------
 
 if kernel_root is not None:
-    # Paint bands into the bootloader's framebuffer at milestones, so a hung
-    # boot still shows how far it got. lcd_base=0x9eb74000 comes from SBOOT.
+    # Paint a white ruler into the bootloader's framebuffer and drop a black
+    # notch per milestone, so a hung boot still shows which ones ran.
+    # lcd_base=0x9eb74000 comes from SBOOT; lowmem maps it at 0xdeb74000.
     patch('init/main.c', [
         ("""asmlinkage void __init start_kernel(void)
 {""", """static void frida_probe (unsigned long offset, unsigned short color)
@@ -317,9 +318,9 @@ if kernel_root is not None:
 
 asmlinkage void __init start_kernel(void)
 {
-	frida_probe (0x300, 0xf800);"""),
+	frida_probe (0x500, 0x0000);"""),
         ("""	/* Do the rest non-__init'ed, we're now alive */
-	rest_init();""", """	frida_probe (0x400, 0x07e0);
+	rest_init();""", """	frida_probe (0x600, 0x0000);
 
 	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();"""),
@@ -327,11 +328,12 @@ asmlinkage void __init start_kernel(void)
 {
 	kernel_init_freeable();""", """static int __ref kernel_init(void *unused)
 {
-	frida_probe (0x500, 0x001f);
+	frida_probe (0x700, 0x0000);
 	kernel_init_freeable();"""),
     ], base=kernel_root)
 
     patch('arch/arm/boot/compressed/misc.c', [
+        # notch 0 is the ruler itself
         ("""	int ret;
 
 	output_data		= (unsigned char *)output_start;""", """	int ret;
@@ -339,26 +341,12 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0; i != 0x100; i++)
+		for (i = 0; i != 0x800; i++)
 			fb[i] = 0xffff;
 	}
 
 	output_data		= (unsigned char *)output_start;"""),
-    ], base=kernel_root)
-
-    patch('arch/arm/boot/compressed/misc.c', [
-        ("""		putstr(" done, booting the kernel.\\n");
-}""", """		putstr(" done, booting the kernel.\\n");
-	{
-		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
-		unsigned long i;
-		for (i = 0x100; i != 0x200; i++)
-			fb[i] = 0xffe0;
-	}
-}"""),
-    ], base=kernel_root)
-
-    patch('arch/arm/boot/compressed/misc.c', [
+        # notch 1: past arch_decomp_setup
         ("""	}
 
 	output_data		= (unsigned char *)output_start;""", """	}
@@ -366,11 +354,22 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0x200; i != 0x300; i++)
-			fb[i] = 0x07ff;
+		for (i = 0x100; i != 0x200; i++)
+			fb[i] = 0x0000;
 	}
 
 	output_data		= (unsigned char *)output_start;"""),
+        # notch 3: decompression finished
+        ("""		putstr(" done, booting the kernel.\\n");
+}""", """		putstr(" done, booting the kernel.\\n");
+	{
+		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
+		unsigned long i;
+		for (i = 0x300; i != 0x400; i++)
+			fb[i] = 0x0000;
+	}
+}"""),
+        # notch 2: an error() was hit
         ("""void error(char *x)
 {
 	arch_error(x);""", """void error(char *x)
@@ -378,20 +377,20 @@ asmlinkage void __init start_kernel(void)
 	{
 		volatile unsigned short * fb = (volatile unsigned short *) 0x9eb74000;
 		unsigned long i;
-		for (i = 0x700; i != 0x800; i++)
-			fb[i] = 0xfd20;
+		for (i = 0x200; i != 0x300; i++)
+			fb[i] = 0x0000;
 	}
 
 	arch_error(x);"""),
     ], base=kernel_root)
 
-    # MMU is on here: the framebuffer is lowmem at 0xdeb74000.
+    # notch 4: MMU is on here, just before entering start_kernel
     patch('arch/arm/kernel/head-common.S', [
         ("""	b	start_kernel
-ENDPROC(__mmap_switched)""", """	movw	r4, #0x4000
+ENDPROC(__mmap_switched)""", """	movw	r4, #0x4800
 	movt	r4, #0xdeb7
 	mov	r5, #0x100
-	movw	r3, #0xf81f
+	mov	r3, #0
 1:	strh	r3, [r4], #2
 	subs	r5, r5, #1
 	bne	1b
