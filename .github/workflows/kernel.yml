@@ -8,7 +8,8 @@ env:
   FRIDA_VERSION: "17.32.1"
   KERNEL_REPO: lineage-j3xnlte/android_kernel_samsung_sharkls
   KERNEL_COMMIT: 0502c3a5bb4de36a399ad075fe945761428a5a2c
-  TOOLCHAIN_BIN: ${{ github.workspace }}/arm-linux-androideabi-4.9/bin
+  CROSS: arm-linux-gnueabi-
+  KERNEL_LOCALVERSION: "-barebone-gcc13"
 
 jobs:
   barebone:
@@ -43,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential meson ninja-build pkg-config wget \
-            bc bison flex libssl-dev libncurses-dev rsync kmod cpio unzip gperf \
+            gcc-arm-linux-gnueabi bc bison flex libssl-dev libncurses-dev rsync kmod cpio unzip gperf \
             libc6-i386 lib32z1 lib32stdc++6
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
@@ -51,10 +52,7 @@ jobs:
           sudo apt-get install -y clang-19 lld-19
           echo "CC=clang-19" >> "$GITHUB_ENV"
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
-          curl -fsSL -o gcc.tar.gz "https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9/archive/refs/heads/cm-14.1.tar.gz"
-          mkdir -p arm-linux-androideabi-4.9
-          tar -xzf gcc.tar.gz -C arm-linux-androideabi-4.9 --strip-components=1
-          arm-linux-androideabi-4.9/bin/arm-linux-androideabi-gcc --version | head -1
+          ${CROSS}gcc --version | head -1
 
       - name: Rust nightly
         run: |
@@ -64,14 +62,24 @@ jobs:
 
       - name: Patch barebone for the 3.10 kernel
         working-directory: frida-core
-        run: python3 "$GITHUB_WORKSPACE/ci/patch-barebone.py" . "$GITHUB_WORKSPACE/kernel"
+        run: python3 "$GITHUB_WORKSPACE/ci/patch-barebone.py" .
 
       - name: Build the ENTIRE arm kernel (Module.symvers comes from this)
         working-directory: kernel
         run: |
-          export PATH="$TOOLCHAIN_BIN:$PATH"
-          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xlte_defconfig
-          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" KCFLAGS="-fno-pic -fno-pie" -j"$(nproc)" zImage modules
+          for v in 13 14; do cp include/linux/compiler-gcc5.h include/linux/compiler-gcc$v.h; done
+          base=https://raw.githubusercontent.com/fernandomcrsilva/Phone-as-a-homelab/main/ports/samsung-j3xlte/linux-samsung-j3xlte
+          for p in gcc7-give-up-on-ilog2-const-optimizations.patch \
+                   gcc8-fix-put-user.patch \
+                   gcc10-extern_YYLOC_global_declaration.patch \
+                   linux3.0-8933-1-replace-Sun-Solaris-style-flag-on-section.patch \
+                   linux3.4-fix-piggy.gzip.S.patch \
+                   fix_recordmcount.patch; do
+            curl -fsSL "$base/$p" -o "/tmp/$p" && patch -p1 --forward --batch < "/tmp/$p" || echo "skipped $p"
+          done
+          make ARCH=arm CROSS_COMPILE=${CROSS} HOSTCFLAGS="-fcommon -O2 -Wall" j3xlte_defconfig
+          sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"${KERNEL_LOCALVERSION}\"|" .config
+          make ARCH=arm CROSS_COMPILE=${CROSS} HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
       - name: Build the none-arm barebone SDK from source
         working-directory: frida-core
@@ -111,10 +119,9 @@ jobs:
       - name: Keep an unstripped agent for symbolising
         working-directory: frida-core/src/barebone/agent/linux
         run: |
-          export PATH="$TOOLCHAIN_BIN:$PATH"
           image=../target-linux-arm/armv7a-unknown-none-pic/release/frida-barebone-agent
           cp "$image" frida-agent-debug.elf
-          arm-linux-androideabi-strip --strip-debug "$image"
+          ${CROSS}strip --strip-debug "$image"
           ls -la frida-agent-debug.elf "$image"
 
       - name: Build the frida-agent.ko against the kernel
@@ -124,12 +131,10 @@ jobs:
           GUMJS_DEVKIT_DIR: ${{ github.workspace }}/frida-core/subprojects/frida-gum/build/bindings/gumjs/devkit
           CARGO_PROFILE_RELEASE_DEBUG: "true"
         run: |
-          export PATH="$TOOLCHAIN_BIN:$PATH"
-          arm-linux-androideabi-gcc -v 2>&1 | tail -3
+          ${CROSS}gcc -v 2>&1 | tail -3
           make -C src/barebone/agent/linux modules \
             KDIR="$GITHUB_WORKSPACE/kernel" ARCH=arm BITS=32 \
-            KCFLAGS="-fno-pic -fno-pie" \
-            CROSS_COMPILE=arm-linux-androideabi- CC=arm-linux-androideabi-gcc \
+            CROSS_COMPILE=${CROSS} CC=${CROSS}gcc \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR"
 
       - name: Collect
