@@ -61,6 +61,10 @@ jobs:
           rustup component add rust-src --toolchain nightly
           rustup default nightly
 
+      - name: Patch barebone for the 3.10 kernel
+        working-directory: frida-core
+        run: python3 "$GITHUB_WORKSPACE/ci/patch-barebone.py" . "$GITHUB_WORKSPACE/kernel"
+
       - name: Build the ENTIRE arm kernel (Module.symvers comes from this)
         working-directory: kernel
         run: |
@@ -92,10 +96,6 @@ jobs:
             --enable-gumjs --with-devkits=gumjs --with-devkit-symbol-scope=original
           make -j"$(nproc)"
           ls -la build/bindings/gumjs/devkit
-
-      - name: Patch barebone for the 3.10 kernel
-        working-directory: frida-core
-        run: python3 "$GITHUB_WORKSPACE/ci/patch-barebone.py" .
 
       - name: Build the barebone agent image (arm)
         working-directory: frida-core

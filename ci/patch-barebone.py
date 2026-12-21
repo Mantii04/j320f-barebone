@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else 'frida-core')
+kernel_root = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 
 
-def patch(rel, subs):
-    p = root / rel
+def patch(rel, subs, base=None):
+    p = (base or root) / rel
     s = p.read_text()
     for old, new in subs:
         assert old in s, (rel, old[:100])
@@ -300,14 +301,15 @@ patch('src/barebone/agent/src/lib.rs', [
 # Boot probe: reboot if the kernel reaches the end of start_kernel
 # ---------------------------------------------------------------------------
 
-patch('init/main.c', [
-    ("""	/* Do the rest non-__init'ed, we're now alive */
+if kernel_root is not None:
+    patch('init/main.c', [
+        ("""	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();""", """	panic_timeout = 10;
 	panic ("frida probe: the kernel reached the end of start_kernel");
 
 	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();"""),
-])
+    ], base=kernel_root)
 
 # ---------------------------------------------------------------------------
 # Agent: Makefile arm/32 target
