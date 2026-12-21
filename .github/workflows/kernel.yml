@@ -237,7 +237,7 @@ jobs:
 
           sub("      *(unsigned long *) (agent->base + symbol->st_value) = frida_resolve_kernel_address (name + 1);", "      address = frida_resolve_kernel_address (name + 1);\n      if (address == 0)\n        address = frida_resolve_kernel_address (frida_kernel_symbol_alias (name + 1));\n      *(unsigned long *) (agent->base + symbol->st_value) = address;")
 
-          sub("static void\nfrida_fill_kernel_addresses (", "static const char *\nfrida_kernel_symbol_alias (const char * name)\n{\n  static const char * const aliases[][2] =\n  {\n    { \"prepare_to_wait_event\", \"prepare_to_wait\" },\n    { \"ktime_get_mono_fast_ns\", \"ktime_get\" },\n  };\n  unsigned int i;\n\n  for (i = 0; i != ARRAY_SIZE (aliases); i++)\n  {\n    if (strcmp (name, aliases[i][0]) == 0)\n      return aliases[i][1];\n  }\n\n  return name;\n}\n\nstatic void\nfrida_fill_kernel_addresses (")
+          sub("static void\nfrida_fill_kernel_addresses (", "static const char *\nfrida_kernel_symbol_alias (const char * name)\n{\n  static const char * const aliases[][2] =\n  {\n    { \"prepare_to_wait_event\", \"prepare_to_wait\" },\n    { \"ktime_get_mono_fast_ns\", \"ktime_get\" },\n    { \"_printk\", \"printk\" },\n  };\n  unsigned int i;\n\n  for (i = 0; i != ARRAY_SIZE (aliases); i++)\n  {\n    if (strcmp (name, aliases[i][0]) == 0)\n      return aliases[i][1];\n  }\n\n  return name;\n}\n\nstatic void\nfrida_fill_kernel_addresses (")
 
           open(p, 'w').write(s)
           print("patched", p)
