@@ -279,9 +279,9 @@ frida_on_fork (void * data, struct task_struct * parent, struct task_struct * ch
   len = snprintf (buf, sizeof (buf),
       "fork parent=%s/%d child=%s/%d r4=%08lx r5=%08lx pc=%08lx\\n",
       parent->comm, parent->pid, child->comm, child->pid,
-      (unsigned long) child->thread.cpu_context.r4,
-      (unsigned long) child->thread.cpu_context.r5,
-      (unsigned long) child->thread.cpu_context.pc);
+      (unsigned long) task_thread_info (child)->cpu_context.r4,
+      (unsigned long) task_thread_info (child)->cpu_context.r5,
+      (unsigned long) task_thread_info (child)->cpu_context.pc);
   frida_leave_a_trail (buf, len);
 }
 
