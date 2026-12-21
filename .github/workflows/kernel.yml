@@ -100,8 +100,9 @@ jobs:
         env:
           FRIDA_SDK: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
           GUMJS_DEVKIT_DIR: ${{ github.workspace }}/frida-core/subprojects/frida-gum/build/bindings/gumjs/devkit
+          CARGO_PROFILE_RELEASE_DEBUG: "true"
         run: |
-          make -C src/barebone/agent/linux agent ARCH=arm BITS=32 PROFILE=debug \
+          make -C src/barebone/agent/linux agent ARCH=arm BITS=32 \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR" AGENT_CC=clang-19
 
       - name: Build the frida-agent.ko against the kernel
@@ -109,11 +110,12 @@ jobs:
         env:
           FRIDA_SDK: ${{ runner.temp }}/sdk-none-arm-softfloat_pic
           GUMJS_DEVKIT_DIR: ${{ github.workspace }}/frida-core/subprojects/frida-gum/build/bindings/gumjs/devkit
+          CARGO_PROFILE_RELEASE_DEBUG: "true"
         run: |
           export PATH="$NDK_BIN:$PATH"
           arm-linux-androideabi-gcc -v 2>&1 | tail -3
           make -C src/barebone/agent/linux modules \
-            KDIR="$GITHUB_WORKSPACE/kernel" ARCH=arm BITS=32 PROFILE=debug \
+            KDIR="$GITHUB_WORKSPACE/kernel" ARCH=arm BITS=32 \
             KCFLAGS="-fno-pic -fno-pie" \
             CROSS_COMPILE=arm-linux-androideabi- CC=arm-linux-androideabi-gcc \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR"
