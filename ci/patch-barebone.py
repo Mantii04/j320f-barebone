@@ -233,10 +233,10 @@ user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
   if (kernel_thread == NULL)
     kernel_thread = (void *) kallsyms_lookup_name ("kernel_thread");
 
-  printk (KERN_INFO "frida: user_mode_thread fn=%p arg=%p flags=%lx caller=%p\n",
+  printk (KERN_INFO "frida: user_mode_thread fn=%p arg=%p flags=%lx caller=%p\\n",
       fn, arg, flags, __builtin_return_address (0));
   result = kernel_thread (fn, arg, flags);
-  printk (KERN_INFO "frida: user_mode_thread -> %d\n", result);
+  printk (KERN_INFO "frida: user_mode_thread -> %d\\n", result);
 
   return result;
 }
