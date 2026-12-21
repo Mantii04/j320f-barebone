@@ -37,6 +37,13 @@ jobs:
             libssl-dev libncurses-dev rsync kmod cpio unzip gperf patch
           ${CROSS}gcc --version | head -1
 
+      - name: Teach 3.10 about gcc 13
+        working-directory: kernel
+        run: |
+          for v in 13 14; do
+            cp include/linux/compiler-gcc5.h include/linux/compiler-gcc$v.h
+          done
+
       - name: Apply the gcc compatibility patches used by the pmOS j3xlte port
         working-directory: kernel
         run: |
