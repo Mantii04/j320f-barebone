@@ -208,6 +208,38 @@ pub fn current_task() -> u64 {
 ])
 
 # ---------------------------------------------------------------------------
+# Agent: lib.rs tracing so dmesg shows how far a host frame gets
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/lib.rs', [
+    ('''pub(crate) fn on_frame_from_host(frame: &[u8]) {
+    let Some(variant) = deserialize_message(frame) else {
+        return;
+    };''', '''pub(crate) fn on_frame_from_host(frame: &[u8]) {
+    crate::linux::native::log ("frida: frame from host\\0");
+    let Some(variant) = deserialize_message(frame) else {
+        crate::linux::native::log ("frida: undecodable frame\\0");
+        return;
+    };
+    crate::linux::native::log ("frida: frame decoded\\0");'''),
+
+    ('        let destination = destination_of(variant);',
+     '        let destination = destination_of(variant);\n        crate::linux::native::log ("frida: destination read\\0");'),
+
+    ('''    process_incoming_message(variant);
+    unsafe { g_variant_unref(variant) };''', '''    crate::linux::native::log ("frida: processing\\0");
+    process_incoming_message(variant);
+    crate::linux::native::log ("frida: processed\\0");
+    unsafe { g_variant_unref(variant) };'''),
+
+    ('            FridaCommand::EnumerateProcesses => Some(handle_enumerate_processes(payload_variant)),',
+     '''            FridaCommand::EnumerateProcesses => {
+                crate::linux::native::log ("frida: enumerate processes\\0");
+                Some(handle_enumerate_processes(payload_variant))
+            }'''),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: Makefile arm/32 target
 # ---------------------------------------------------------------------------
 
