@@ -8,7 +8,7 @@ env:
   FRIDA_VERSION: "17.32.1"
   KERNEL_REPO: lineage-j3xnlte/android_kernel_samsung_sharkls
   KERNEL_COMMIT: 0502c3a5bb4de36a399ad075fe945761428a5a2c
-  TOOLCHAIN_BIN: ${{ github.workspace }}/arm-eabi-4.9/bin
+  TOOLCHAIN_BIN: ${{ github.workspace }}/arm-linux-androideabi-4.9/bin
 
 jobs:
   barebone:
@@ -51,10 +51,10 @@ jobs:
           sudo apt-get install -y clang-19 lld-19
           echo "CC=clang-19" >> "$GITHUB_ENV"
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
-          curl -fsSL -o gcc.tar.gz "https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-eabi-4.9/archive/refs/heads/lineage-14.1.tar.gz"
-          mkdir -p arm-eabi-4.9
-          tar -xzf gcc.tar.gz -C arm-eabi-4.9 --strip-components=1
-          arm-eabi-4.9/bin/arm-eabi-gcc -v 2>&1 | tail -2
+          curl -fsSL -o gcc.tar.gz "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/master.tar.gz"
+          mkdir -p arm-linux-androideabi-4.9
+          tar -xzf gcc.tar.gz -C arm-linux-androideabi-4.9
+          arm-linux-androideabi-4.9/bin/arm-linux-androideabi-gcc -v 2>&1 | tail -2
 
       - name: Rust nightly
         run: |
@@ -66,8 +66,8 @@ jobs:
         working-directory: kernel
         run: |
           export PATH="$TOOLCHAIN_BIN:$PATH"
-          make ARCH=arm CROSS_COMPILE=arm-eabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xlte_defconfig
-          make ARCH=arm CROSS_COMPILE=arm-eabi- HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
+          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" j3xlte_defconfig
+          make ARCH=arm CROSS_COMPILE=arm-linux-androideabi- HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
 
       - name: Build the none-arm barebone SDK from source
         working-directory: frida-core
@@ -114,7 +114,7 @@ jobs:
           export PATH="$TOOLCHAIN_BIN:$PATH"
           image=../target-linux-arm/armv7a-unknown-none-pic/release/frida-barebone-agent
           cp "$image" frida-agent-debug.elf
-          arm-eabi-strip --strip-debug "$image"
+          arm-linux-androideabi-strip --strip-debug "$image"
           ls -la frida-agent-debug.elf "$image"
 
       - name: Build the frida-agent.ko against the kernel
@@ -125,11 +125,11 @@ jobs:
           CARGO_PROFILE_RELEASE_DEBUG: "true"
         run: |
           export PATH="$TOOLCHAIN_BIN:$PATH"
-          arm-eabi-gcc -v 2>&1 | tail -3
+          arm-linux-androideabi-gcc -v 2>&1 | tail -3
           make -C src/barebone/agent/linux modules \
             KDIR="$GITHUB_WORKSPACE/kernel" ARCH=arm BITS=32 \
             KCFLAGS="-fno-pic -fno-pie" \
-            CROSS_COMPILE=arm-eabi- CC=arm-eabi-gcc \
+            CROSS_COMPILE=arm-linux-androideabi- CC=arm-linux-androideabi-gcc \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR"
 
       - name: Collect
