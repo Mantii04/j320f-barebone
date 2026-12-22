@@ -236,16 +236,15 @@ user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
   if (kernel_thread == NULL)
     kernel_thread = (void *) kallsyms_lookup_name ("kernel_thread");
 
-  /* A crash takes the log with it, so leave the trail on disk instead. */
   calls++;
-  {
-    char buf[160];
-    int len = snprintf (buf, sizeof (buf),
-        "call %d fn=%08lx arg=%08lx flags=%lx caller=%08lx\\n", calls,
-        (unsigned long) fn, (unsigned long) arg, (unsigned long) flags,
-        (unsigned long) __builtin_return_address (0));
-    frida_leave_a_trail (buf, len);
-  }
+  if (calls == 2)
+    {
+      /* Spin instead of faulting: the log stays readable on the live phone. */
+      printk (KERN_INFO "frida: call 2 fn=%p arg=%p flags=%lx caller=%p\\n",
+          fn, arg, flags, __builtin_return_address (0));
+      for (;;)
+        cpu_relax ();
+    }
 
   return kernel_thread (fn, arg, flags);
 }
