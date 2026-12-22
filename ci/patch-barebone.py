@@ -420,7 +420,8 @@ patch('src/barebone/agent/src/linux/user.rs', [
     super::facade::select_user();""",
      """pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
     let arena = Arena::at(begins);
-    let stage = arena.home() % 8;
+    let stage = arena.home() % 32;
+    unsafe { crate::BISECT_STAGE = stage };
     if stage == 0 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
 
     super::facade::select_user();"""),
@@ -445,6 +446,39 @@ patch('src/barebone/agent/src/linux/user.rs', [
     if stage == 5 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
 
     arena.report_home();"""),
+])
+
+# ---------------------------------------------------------------------------
+# Agent: split the copy's gum init into exit stages (8-11)
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/lib.rs', [
+    ("""pub(crate) unsafe fn init_gum_without_exceptor() {
+    unsafe {
+        init_gum_with_exceptor(false);
+        warm_async_io();
+    }
+}""",
+     """pub(crate) static mut BISECT_STAGE: usize = 0;
+
+fn park_here () -> ! {
+    loop { core::hint::spin_loop (); }
+}
+
+pub(crate) unsafe fn init_gum_without_exceptor() {
+    unsafe {
+        bindings::g_set_panic_handler(Some(signed_to_be_called_back(frida_panic_handler, 0)), ptr::null_mut());
+        if BISECT_STAGE == 8 { park_here (); }
+        bindings::gum_init_embedded();
+        if BISECT_STAGE == 9 { park_here (); }
+        bindings::glib_enable_io_features();
+        if BISECT_STAGE == 10 { park_here (); }
+        bindings::g_log_set_default_handler(Some(signed_to_be_called_back(frida_log_handler, 0)), ptr::null_mut());
+        gum_script_scheduler_disable_background_thread(gum_script_backend_get_scheduler());
+        if BISECT_STAGE == 11 { park_here (); }
+        warm_async_io();
+    }
+}"""),
 ])
 
 # ---------------------------------------------------------------------------
