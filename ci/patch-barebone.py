@@ -488,7 +488,7 @@ patch('src/barebone/agent/src/linux/kfault.rs', [
         let addr = target as *mut u32;""",
      """    unsafe { build_resume_stub() };
 
-    if (_patch_text as *const ()).is_null() {
+    if unsafe { (_patch_text as *const ()).is_null() } {
         return;
     }
 
