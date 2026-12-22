@@ -417,14 +417,14 @@ patch('src/barebone/agent/src/linux/injection.rs', [
     ("""pub unsafe extern "C" fn frida_cb_user(argument: *mut c_void) -> c_int {
     let entry = argument as *mut Entry;""",
      """pub unsafe extern "C" fn frida_cb_user(argument: *mut c_void) -> c_int {
-    kernel::log ("frida: cb user\\0");
+    crate::kernel::log ("frida: cb user\\0");
     let entry = argument as *mut Entry;"""),
     ("""    hand_userland_to(bootstrap, hand_over_argument(stack, arena), arena);
 
     0""",
-     """    kernel::log ("frida: handoff start\\0");
+     """    crate::kernel::log ("frida: handoff start\\0");
     hand_userland_to(bootstrap, hand_over_argument(stack, arena), arena);
-    kernel::log ("frida: handoff done\\0");
+    crate::kernel::log ("frida: handoff done\\0");
 
     0"""),
     ("""pub(crate) fn hand_userland_to(pc: usize, stack: usize, first_argument: usize) {
@@ -432,9 +432,9 @@ patch('src/barebone/agent/src/linux/injection.rs', [
         return;
     };""",
      """pub(crate) fn hand_userland_to(pc: usize, stack: usize, first_argument: usize) {
-    kernel::log ("frida: places\\0");
+    crate::kernel::log ("frida: places\\0");
     let Some(places) = describe_registers() else {
-        kernel::log ("frida: no places\\0");
+        crate::kernel::log ("frida: no places\\0");
         return;
     };"""),
 ])
@@ -448,30 +448,30 @@ patch('src/barebone/agent/src/lib.rs', [
     let Some(variant) = deserialize_message(frame) else {
         return;
     };''', '''pub(crate) fn on_frame_from_host(frame: &[u8]) {
-    kernel::log ("frida: frame from host\\0");
+    crate::kernel::log ("frida: frame from host\\0");
     let Some(variant) = deserialize_message(frame) else {
-        kernel::log ("frida: undecodable frame\\0");
+        crate::kernel::log ("frida: undecodable frame\\0");
         return;
     };
-    kernel::log ("frida: frame decoded\\0");'''),
+    crate::kernel::log ("frida: frame decoded\\0");'''),
 
     ('        let destination = destination_of(variant);',
-     '        let destination = destination_of(variant);\n        kernel::log ("frida: destination read\\0");'),
+     '        let destination = destination_of(variant);\n        crate::kernel::log ("frida: destination read\\0");'),
 
     ('''    process_incoming_message(variant);
-    unsafe { g_variant_unref(variant) };''', '''    kernel::log ("frida: processing\\0");
+    unsafe { g_variant_unref(variant) };''', '''    crate::kernel::log ("frida: processing\\0");
     process_incoming_message(variant);
-    kernel::log ("frida: processed\\0");
+    crate::kernel::log ("frida: processed\\0");
     unsafe { g_variant_unref(variant) };'''),
 
     ('            FridaCommand::EnumerateProcesses => Some(handle_enumerate_processes(payload_variant)),',
      '''            FridaCommand::EnumerateProcesses => {
-                kernel::log ("frida: enumerate processes\\0");
+                crate::kernel::log ("frida: enumerate processes\\0");
                 Some(handle_enumerate_processes(payload_variant))
             }'''),
 
     ('        let processes = g_variant_builder_end(builder);',
-     '        kernel::log ("frida: enumerated\\0");\n        let processes = g_variant_builder_end(builder);'),
+     '        crate::kernel::log ("frida: enumerated\\0");\n        let processes = g_variant_builder_end(builder);'),
 ])
 
 # ---------------------------------------------------------------------------
