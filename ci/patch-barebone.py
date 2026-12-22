@@ -978,6 +978,24 @@ patch('src/barebone/agent/src/linux/relay.rs', [
         crate::kernel::log ("frida: send after lock\\0");"""),
 ])
 
+patch('src/barebone/agent/src/lib.rs', [
+    ("""pub(crate) fn nudge_the_loop(token: *const u8) {
+    let context = SERVICE_CONTEXT.load(Ordering::Acquire) as *mut GMainContext;
+    if !context.is_null() {
+        unsafe { g_main_context_wakeup(context) };
+    }
+    kernel::wake(token);
+}""",
+     """pub(crate) fn nudge_the_loop(token: *const u8) {
+    let context = SERVICE_CONTEXT.load(Ordering::Acquire) as *mut GMainContext;
+    crate::kernel::log (&format! ("frida: nudge ctx {:x}\\0", context as usize));
+    if !context.is_null() {
+        unsafe { g_main_context_wakeup(context) };
+    }
+    kernel::wake(token);
+}"""),
+])
+
 # ---------------------------------------------------------------------------
 # Boot probe: reboot if the kernel reaches the end of start_kernel
 # ---------------------------------------------------------------------------
