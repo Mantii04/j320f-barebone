@@ -107,9 +107,21 @@ patch('src/barebone/agent/linux/frida-kmod.c', [
      """  if (res != 0)
     return res;
 
-  printk (KERN_INFO "frida: kmod wrote %u\\n", copied);
+  if (size >= 12)
+    {
+      u8 head [12];
+      if (copy_from_user (head, buffer, sizeof (head)) == 0)
+        {
+          u32 len, dest;
+          u16 req;
+          memcpy (&len, head, 4);
+          memcpy (&req, head + 6, 2);
+          memcpy (&dest, head + 8, 4);
+          printk (KERN_INFO "frida: kmod wrote %u len %u cmd %u req %u dest %u\\n",
+              copied, len, head[4], req, dest);
+        }
+    }
   frida_wake_agent ();
-  printk (KERN_INFO "frida: kmod woke\\n");
 
   return copied;"""),
 
