@@ -1006,6 +1006,35 @@ patch('src/barebone/agent/src/lib.rs', [
 }"""),
 ])
 
+# What the copy logs only survives in SAID (the last line), so the probe values are also
+# parked in spare arena words and read back from the arena page while the run is alive.
+# Offsets 1024.. are far past everything the arena layout uses.
+patch('src/barebone/agent/src/linux/arena.rs', [
+    ("""    pub fn note(&self, step: u32) {""",
+     """    pub fn mark(&self, offset: usize, value: u32) {
+        self.word(offset).store(value, Ordering::Release);
+    }
+
+    pub fn bump(&self, offset: usize) {
+        self.word(offset).fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn note(&self, step: u32) {"""),
+])
+
+patch('src/barebone/agent/src/linux/user.rs', [
+    ("""static mut ARENA: usize = 0;""",
+     """pub fn leave_a_mark(offset: usize, value: u32) {
+    Arena::at(unsafe { ARENA }).mark(offset, value);
+}
+
+pub fn count_a_visit(offset: usize) {
+    Arena::at(unsafe { ARENA }).bump(offset);
+}
+
+static mut ARENA: usize = 0;"""),
+])
+
 patch('src/barebone/agent/src/linux/mapped.rs', [
     # The copy is a kernel thread with a borrowed mm: /proc/self/maps is empty for it.
     # The process it lives in is the one to read, as threads.rs already does.
@@ -1014,16 +1043,64 @@ patch('src/barebone/agent/src/linux/mapped.rs', [
     CString::new(alloc::format!("/proc/{}/maps", crate::kernel::home_process_id())).unwrap()
 }
 
-pub fn enumerate_ranges(found: &mut dyn FnMut(u64, u64, u32)) {"""),
+pub fn enumerate_ranges(found: &mut dyn FnMut(u64, u64, u32)) {
+    super::user::count_a_visit(1056);"""),
 
     ("""    let listed = contents_of(c"/proc/self/maps");""",
      """    let listed = contents_of(&maps_path());
+    super::user::leave_a_mark(1024, listed.len () as u32);
+    let mut told = 0u32;
     crate::kernel::log (&alloc::format! ("frida: ranges from {} bytes\\0", listed.len ()));"""),
     ("""    let listed = contents_of(c"/proc/self/maps");""",
      """    let listed = contents_of(&maps_path());"""),
     ("""    let listed = contents_of(c"/proc/self/maps");""",
      """    let listed = contents_of(&maps_path());
+    super::user::leave_a_mark(1032, listed.len () as u32);
     crate::kernel::log (&alloc::format! ("frida: images from {} bytes\\0", listed.len ()));"""),
+
+    ("""        found(mapping.start, mapping.end - mapping.start, mapping.protection);
+    }
+}""",
+     """        found(mapping.start, mapping.end - mapping.start, mapping.protection);
+        told += 1;
+    }
+    super::user::leave_a_mark(1028, told);
+}"""),
+
+    ("""    images.retain(|image| image.holds_code);
+
+    images
+}""",
+     """    images.retain(|image| image.holds_code);
+    super::user::leave_a_mark(1036, images.len () as u32);
+
+    images
+}"""),
+
+    ("""    for image in mapped_images() {
+        announce(&image);
+        unsafe { known() }.push(image);
+    }
+}""",
+     """    for image in mapped_images() {
+        announce(&image);
+        unsafe { known() }.push(image);
+    }
+    super::user::leave_a_mark(1048, unsafe { known() }.len () as u32);
+}"""),
+
+    ("""    let Some(rendezvous) = where_the_loader_says_so() else {
+        return;
+    };""",
+     """    let Some(rendezvous) = where_the_loader_says_so() else {
+        super::user::leave_a_mark(1052, 0);
+        return;
+    };
+    super::user::leave_a_mark(1052, 1);"""),
+
+    ("""fn mapped_images() -> Vec<Image> {""",
+     """fn mapped_images() -> Vec<Image> {
+    super::user::count_a_visit(1060);"""),
 ])
 
 patch('src/barebone/agent/src/linux/threads.rs', [
@@ -1036,14 +1113,18 @@ patch('src/barebone/agent/src/linux/threads.rs', [
         .collect()
 }""",
      """fn running_threads() -> Vec<u32> {
+    super::user::count_a_visit(1064);
     let where_they_are = CString::new(format!("/proc/{}/task", home_process_id())).unwrap();
 
     let names = names_in(&where_they_are);
+    super::user::leave_a_mark(1040, names.len () as u32);
     crate::kernel::log (&format! ("frida: tasks {} home {}\\0", names.len (), home_process_id ()));
-    names
+    let ids: Vec<u32> = names
         .iter()
         .filter_map(|name| name.parse().ok())
-        .collect()
+        .collect();
+    super::user::leave_a_mark(1044, ids.len () as u32);
+    ids
 }"""),
 ])
 
