@@ -1011,7 +1011,7 @@ patch('src/barebone/agent/src/hostlink_chardev.rs', [
                 cb(&frame[..need]);
             }""",
      """            if let Some(cb) = self.on_rx {
-                crate::kernel::log (&format! ("frida: link frame {:x}\\0", need));
+                crate::kernel::log ("frida: link frame\\0");
                 cb(&frame[..need]);
             }"""),
 ])
