@@ -420,7 +420,7 @@ patch('src/barebone/agent/src/linux/user.rs', [
     super::facade::select_user();""",
      """pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
     let arena = Arena::at(begins);
-    let stage = arena.home() % 4;
+    let stage = arena.home() % 8;
     if stage == 0 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
 
     super::facade::select_user();"""),
@@ -428,17 +428,21 @@ patch('src/barebone/agent/src/linux/user.rs', [
     install_fault_reporter();""",
      """    stand_on_a_thread_pointer();
     if stage == 1 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
-    install_fault_reporter();"""),
+    install_fault_reporter();
+    if stage == 2 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
+    ("""    unsafe { crate::init_gum_without_exceptor() };""",
+     """    unsafe { crate::init_gum_without_exceptor() };
+    if stage == 3 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
     ("""    let context = unsafe { crate::adopt_js_context() };
     unsafe { CONTEXT = context };""",
      """    let context = unsafe { crate::adopt_js_context() };
     unsafe { CONTEXT = context };
-    if stage == 2 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
+    if stage == 4 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
     ("""    open_the_channels(arena);
 
     arena.report_home();""",
      """    open_the_channels(arena);
-    if stage == 3 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
+    if stage == 5 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
 
     arena.report_home();"""),
 ])
