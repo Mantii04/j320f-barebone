@@ -885,6 +885,18 @@ patch('src/barebone/agent/src/lib.rs', [
         } else {
             crate::kernel::log ("frida: reply unserializable\\0");
         }"""),
+
+    # Name every command the copy takes, so the last line before a death is its cause.
+    ("""            core::mem::transmute::<u8, FridaCommand>(cmd_value)
+        };
+
+        if cmd == FridaCommand::Reply {""",
+     """            core::mem::transmute::<u8, FridaCommand>(cmd_value)
+        };
+
+        crate::kernel::log (&format! ("frida: cmd {:x} req {:x} dest {:x}\\0", cmd_value, request_id, destination));
+
+        if cmd == FridaCommand::Reply {"""),
 ])
 
 # ---------------------------------------------------------------------------
