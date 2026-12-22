@@ -1030,11 +1030,13 @@ patch('src/barebone/agent/src/linux/mapped.rs', [
 pub fn enumerate_ranges(found: &mut dyn FnMut(u64, u64, u32)) {"""),
 
     ("""    let listed = contents_of(c"/proc/self/maps");""",
-     """    let listed = contents_of(&maps_path());"""),
+     """    let listed = contents_of(&maps_path());
+    crate::kernel::log (&alloc::format! ("frida: ranges from {} bytes\\0", listed.len ()));"""),
     ("""    let listed = contents_of(c"/proc/self/maps");""",
      """    let listed = contents_of(&maps_path());"""),
     ("""    let listed = contents_of(c"/proc/self/maps");""",
-     """    let listed = contents_of(&maps_path());"""),
+     """    let listed = contents_of(&maps_path());
+    crate::kernel::log (&alloc::format! ("frida: images from {} bytes\\0", listed.len ()));"""),
 ])
 
 patch('src/barebone/agent/src/linux/threads.rs', [
