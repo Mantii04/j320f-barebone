@@ -421,7 +421,7 @@ patch('src/barebone/agent/src/linux/user.rs', [
      """pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
     let arena = Arena::at(begins);
     let stage = arena.home() % 32;
-    unsafe { crate::BISECT_STAGE = stage };
+    unsafe { crate::BISECT_STAGE = stage as usize };
     if stage == 0 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
 
     super::facade::select_user();"""),
