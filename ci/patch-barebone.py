@@ -631,6 +631,17 @@ const ALT_STACK_SIZE: usize = 16384;
 static mut ALT_STACK: [u64; ALT_STACK_SIZE / 8] = [0; ALT_STACK_SIZE / 8];
 const ONSTACK_FLAG: usize = 0x0800_0000;
 const SIGALTSTACK: usize = 186;"""),
+
+    ("""        unsafe { PREVIOUS[signal] = previous };""",
+     """        if previous.handler != report_fault as *const () as usize {
+            unsafe { PREVIOUS[signal] = previous };
+        }"""),
+
+    ("""fn serve_the_copy() {
+    drain_loop_wakeup();""",
+     """fn serve_the_copy() {
+    install_fault_reporter();
+    drain_loop_wakeup();"""),
 ])
 
 # ---------------------------------------------------------------------------
