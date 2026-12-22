@@ -410,6 +410,36 @@ pub fn current_task() -> u64 {
 ])
 
 # ---------------------------------------------------------------------------
+# Agent: injection.rs tracing for the copy handoff
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/injection.rs', [
+    ("""pub unsafe extern "C" fn frida_cb_user(argument: *mut c_void) -> c_int {
+    let entry = argument as *mut Entry;""",
+     """pub unsafe extern "C" fn frida_cb_user(argument: *mut c_void) -> c_int {
+    kernel::log ("frida: cb user\\0");
+    let entry = argument as *mut Entry;"""),
+    ("""    hand_userland_to(bootstrap, hand_over_argument(stack, arena), arena);
+
+    0""",
+     """    kernel::log ("frida: handoff start\\0");
+    hand_userland_to(bootstrap, hand_over_argument(stack, arena), arena);
+    kernel::log ("frida: handoff done\\0");
+
+    0"""),
+    ("""pub(crate) fn hand_userland_to(pc: usize, stack: usize, first_argument: usize) {
+    let Some(places) = describe_registers() else {
+        return;
+    };""",
+     """pub(crate) fn hand_userland_to(pc: usize, stack: usize, first_argument: usize) {
+    kernel::log ("frida: places\\0");
+    let Some(places) = describe_registers() else {
+        kernel::log ("frida: no places\\0");
+        return;
+    };"""),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: lib.rs tracing so dmesg shows how far a host frame gets
 # ---------------------------------------------------------------------------
 
