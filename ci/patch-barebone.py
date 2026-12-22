@@ -410,6 +410,18 @@ pub fn current_task() -> u64 {
 ])
 
 # ---------------------------------------------------------------------------
+# Agent: let the copy's userland entry leave immediately (handoff bisect)
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/user.rs', [
+    ("""pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
+    let arena = Arena::at(begins);""",
+     """pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
+    syscall(EXIT, 0, 0, 0, 0, 0, 0);
+    let arena = Arena::at(begins);"""),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: injection.rs tracing for the copy handoff
 # ---------------------------------------------------------------------------
 
