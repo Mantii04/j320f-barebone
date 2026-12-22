@@ -1019,6 +1019,45 @@ patch('src/barebone/agent/src/lib.rs', [
 }"""),
 ])
 
+patch('src/barebone/agent/src/linux/mapped.rs', [
+    # The copy is a kernel thread with a borrowed mm: /proc/self/maps is empty for it.
+    # The process it lives in is the one to read, as threads.rs already does.
+    ("""pub fn enumerate_ranges(found: &mut dyn FnMut(u64, u64, u32)) {""",
+     """fn maps_path() -> CString {
+    CString::new(alloc::format!("/proc/{}/maps", crate::kernel::home_process_id())).unwrap()
+}
+
+pub fn enumerate_ranges(found: &mut dyn FnMut(u64, u64, u32)) {"""),
+
+    ("""    let listed = contents_of(c"/proc/self/maps");""",
+     """    let listed = contents_of(&maps_path());"""),
+    ("""    let listed = contents_of(c"/proc/self/maps");""",
+     """    let listed = contents_of(&maps_path());"""),
+    ("""    let listed = contents_of(c"/proc/self/maps");""",
+     """    let listed = contents_of(&maps_path());"""),
+])
+
+patch('src/barebone/agent/src/linux/threads.rs', [
+    ("""fn running_threads() -> Vec<u32> {
+    let where_they_are = CString::new(format!("/proc/{}/task", home_process_id())).unwrap();
+
+    names_in(&where_they_are)
+        .iter()
+        .filter_map(|name| name.parse().ok())
+        .collect()
+}""",
+     """fn running_threads() -> Vec<u32> {
+    let where_they_are = CString::new(format!("/proc/{}/task", home_process_id())).unwrap();
+
+    let names = names_in(&where_they_are);
+    crate::kernel::log (&format! ("frida: tasks {} home {}\\0", names.len (), home_process_id ()));
+    names
+        .iter()
+        .filter_map(|name| name.parse().ok())
+        .collect()
+}"""),
+])
+
 patch('src/barebone/agent/src/hostlink_chardev.rs', [
     ("""            if let Some(cb) = self.on_rx {
                 cb(&frame[..need]);
