@@ -556,6 +556,33 @@ pub(crate) unsafe fn init_gum_without_exceptor() {
 # ---------------------------------------------------------------------------
 
 patch('src/barebone/agent/src/linux/injection.rs', [
+    ("""use alloc::boxed::Box;""",
+     """use alloc::boxed::Box;
+use alloc::format;"""),
+    ("""pub fn report_what_the_copies_hit() {
+    for placed in unsafe { placements() }.values() {
+        if what_it_says(placed).is_none() {
+            continue;
+        }
+        bump_to(placed.arena + super::arena::PROGRESS, NOTHING_MORE);
+    }
+}""",
+     """pub fn report_what_the_copies_hit() {
+    for placed in unsafe { placements() }.values() {
+        if what_it_says(placed).is_none() {
+            continue;
+        }
+        let kind = read_word(placed.arena + super::arena::FAULT_KIND);
+        let addr = read_word(placed.arena + super::arena::FAULT_ADDRESS);
+        let pc = read_word(placed.arena + super::arena::FAULT_PC);
+        let lr = read_word(placed.arena + super::arena::FAULT_LR);
+        let said = format!(
+            "frida: copy at {:x}: kind {:x} addr {:x} pc {:x} lr {:x}\\0",
+            placed.arena, kind, addr, pc, lr);
+        crate::kernel::log(&said);
+        bump_to(placed.arena + super::arena::PROGRESS, NOTHING_MORE);
+    }
+}"""),
     ("""pub unsafe extern "C" fn frida_cb_user(argument: *mut c_void) -> c_int {
     let entry = argument as *mut Entry;""",
      """pub unsafe extern "C" fn frida_cb_user(argument: *mut c_void) -> c_int {
