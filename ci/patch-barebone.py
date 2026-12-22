@@ -158,6 +158,7 @@ frida_fill_kernel_addresses ('''),
 #include <linux/mm.h>
 #include <linux/sched.h>
 #include <linux/tracepoint.h>
+#include <linux/fdtable.h>
 
 static void frida_leave_a_trail (const char * text, int len);
 
@@ -222,6 +223,24 @@ get_user_pages_unlocked (unsigned long start, unsigned long nr_pages,
   up_read (&mm->mmap_sem);
 
   return held;
+}
+
+/* 3.10 has no fget_task(), so take the same reference it would. */
+struct file *
+fget_task (struct task_struct * task, unsigned int fd)
+{
+  struct file * file = NULL;
+
+  rcu_read_lock ();
+  if (task->files != NULL)
+    {
+      file = fcheck_files (task->files, fd);
+      if (file != NULL)
+        get_file (file);
+    }
+  rcu_read_unlock ();
+
+  return file;
 }
 
 /* 3.10 has kernel_thread() but does not export it. Its child returns through
