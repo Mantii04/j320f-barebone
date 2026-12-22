@@ -444,8 +444,18 @@ patch('src/barebone/agent/src/linux/user.rs', [
     arena.report_home();""",
      """    open_the_channels(arena);
     if stage == 5 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
+    if stage == 12 { loop { core::hint::spin_loop(); } }
 
-    arena.report_home();"""),
+    arena.report_home();
+    if stage == 13 { loop { core::hint::spin_loop(); } }
+    arena.tell_the_kernel_half();
+    if stage == 14 { loop { core::hint::spin_loop(); } }"""),
+    ("""    crate::watch_for_work(context, a_frame_is_waiting, serve_the_copy);
+    crate::watch_a_descriptor(context, unsafe { LOOP_WAKEUP_POLL_FD }, frida_poll);""",
+     """    crate::watch_for_work(context, a_frame_is_waiting, serve_the_copy);
+    if stage == 15 { loop { core::hint::spin_loop(); } }
+    crate::watch_a_descriptor(context, unsafe { LOOP_WAKEUP_POLL_FD }, frida_poll);
+    if stage == 16 { loop { core::hint::spin_loop(); } }"""),
 ])
 
 # ---------------------------------------------------------------------------
