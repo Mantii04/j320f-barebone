@@ -716,9 +716,11 @@ use alloc::format;"""),
      """unsafe extern "C" fn carry_what_the_copy_says(argument: *mut c_void, _reason: i32) {
     let listener = unsafe { Box::from_raw(argument as *mut Listener) };
 
+    crate::kernel::log ("frida: listener started\\0");
     while native::wait_for_a_word(listener.says) {
         crate::nudge_the_loop(crate::glib::wakeup_token());
     }
+    crate::kernel::log ("frida: listener saw the end\\0");
 
     Arena::at(listener.arena).gone();
     report_where_the_copy_died (listener.arena);
@@ -726,29 +728,31 @@ use alloc::format;"""),
 }
 
 fn report_where_the_copy_died (arena: usize) {
-    let copy = COPY_TASK.load (core::sync::atomic::Ordering::Acquire);
-    if copy == 0 {
-        return;
+    let copy = read_word (arena + 560) as usize;
+    let mut registers = 0usize;
+    let mut stack_at = 0usize;
+    if let Some (mut places) = describe_registers () {
+        if places.stack_of_task == 0 {
+            places.stack_of_task = where_tasks_keep_their_stack ().unwrap_or (0);
+        }
+        stack_at = places.stack_of_task;
+        if copy != 0 && stack_at != 0 {
+            registers = registers_of_task (copy, &places);
+        }
     }
-    let Some (mut places) = describe_registers () else {
-        return;
-    };
-    if places.stack_of_task == 0 {
-        places.stack_of_task = where_tasks_keep_their_stack ().unwrap_or (0);
-    }
-    if places.stack_of_task == 0 {
-        return;
-    }
-    let registers = registers_of_task (copy, &places);
     let saved = |at: usize| -> usize {
-        unsafe { ((registers + at) as *const usize).read () }
+        if registers == 0 { 0 } else { unsafe { ((registers + at) as *const usize).read () } }
     };
-    let code = field_offset ("task_struct", "exit_code")
-        .map (|at| unsafe { ((copy + at) as *const i32).read () as usize })
-        .unwrap_or (0);
+    let code = if copy != 0 {
+        field_offset ("task_struct", "exit_code")
+            .map (|at| unsafe { ((copy + at) as *const i32).read () as usize })
+            .unwrap_or (0)
+    } else {
+        0
+    };
     let said = format!(
-        "frida: copy died: saved pc {:x} lr {:x} sp {:x} code {:x} arena {:x}\\0",
-        saved (60), saved (56), saved (52), code, arena);
+        "frida: copy died: task {:x} stackat {:x} regs {:x} saved pc {:x} lr {:x} sp {:x} code {:x} arena {:x}\\0",
+        copy, stack_at, registers, saved (60), saved (56), saved (52), code, arena);
     crate::kernel::log (&said);
 }"""),
 
@@ -758,11 +762,6 @@ fn report_where_the_copy_died (arena: usize) {
     ("""    COPY_TASK.store(native::current_task() as usize, core::sync::atomic::Ordering::Release);""",
      """    COPY_TASK.store(native::current_task() as usize, core::sync::atomic::Ordering::Release);
     Arena::at(arena).leave(560, native::current_task() as u64);"""),
-
-    ("""fn report_where_the_copy_died (arena: usize) {
-    let copy = COPY_TASK.load (core::sync::atomic::Ordering::Acquire);""",
-     """fn report_where_the_copy_died (arena: usize) {
-    let copy = read_word (arena + 560) as usize;"""),
 ])
 
 # ---------------------------------------------------------------------------
