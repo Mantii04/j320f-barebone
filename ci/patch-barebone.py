@@ -751,6 +751,18 @@ fn report_where_the_copy_died (arena: usize) {
         saved (60), saved (56), saved (52), code, arena);
     crate::kernel::log (&said);
 }"""),
+
+    # The kernel half and the copy are two instances of the same image with separate
+    # statics; the arena is what they share. Leave the copy's task there for the
+    # listener, which needs it to read the registers saved at the copy's death.
+    ("""    COPY_TASK.store(native::current_task() as usize, core::sync::atomic::Ordering::Release);""",
+     """    COPY_TASK.store(native::current_task() as usize, core::sync::atomic::Ordering::Release);
+    Arena::at(arena).leave(560, native::current_task() as u64);"""),
+
+    ("""fn report_where_the_copy_died (arena: usize) {
+    let copy = COPY_TASK.load (core::sync::atomic::Ordering::Acquire);""",
+     """fn report_where_the_copy_died (arena: usize) {
+    let copy = read_word (arena + 560) as usize;"""),
 ])
 
 # ---------------------------------------------------------------------------
