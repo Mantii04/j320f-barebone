@@ -762,6 +762,63 @@ fn report_where_the_copy_died (arena: usize) {
     ("""    COPY_TASK.store(native::current_task() as usize, core::sync::atomic::Ordering::Release);""",
      """    COPY_TASK.store(native::current_task() as usize, core::sync::atomic::Ordering::Release);
     Arena::at(arena).leave(560, native::current_task() as u64);"""),
+
+    # The listener only exists once the server calls in again, which is a race. The
+    # main loop runs all the time instead: grab the registers the moment the copy's
+    # task turns into a zombie, once per arena (flag at 564).
+    ("""pub fn report_what_the_copies_hit() {
+    for placed in unsafe { placements() }.values() {
+        if what_it_says(placed).is_none() {""",
+     """pub fn report_what_the_copies_hit() {
+    for placed in unsafe { placements() }.values() {
+        grab_the_dead_copy_registers (placed);
+        if what_it_says(placed).is_none() {"""),
+
+    ("""        crate::kernel::log(&said);
+        bump_to(placed.arena + super::arena::PROGRESS, NOTHING_MORE);
+    }
+}""",
+     """        crate::kernel::log(&said);
+        bump_to(placed.arena + super::arena::PROGRESS, NOTHING_MORE);
+    }
+}
+
+fn grab_the_dead_copy_registers (placed: &Placement) {
+    let arena = placed.arena;
+    let copy = read_word (arena + 560) as usize;
+    if copy == 0 || read_word (arena + 564) != 0 {
+        return;
+    }
+    let Some (state_at) = field_offset ("task_struct", "__state") else {
+        return;
+    };
+    let state = unsafe { ((copy + state_at) as *const u32).read () };
+    if state & 0x90 == 0 {
+        return;
+    }
+    let mut registers = 0usize;
+    let mut stack_at = 0usize;
+    if let Some (mut places) = describe_registers () {
+        if places.stack_of_task == 0 {
+            places.stack_of_task = where_tasks_keep_their_stack ().unwrap_or (0);
+        }
+        stack_at = places.stack_of_task;
+        if stack_at != 0 {
+            registers = registers_of_task (copy, &places);
+        }
+    }
+    let saved = |at: usize| -> usize {
+        if registers == 0 { 0 } else { unsafe { ((registers + at) as *const usize).read () } }
+    };
+    let code = field_offset ("task_struct", "exit_code")
+        .map (|at| unsafe { ((copy + at) as *const i32).read () as usize })
+        .unwrap_or (0);
+    let said = format!(
+        "frida: copy died: state {:x} task {:x} stackat {:x} regs {:x} saved pc {:x} lr {:x} sp {:x} code {:x} arena {:x}\\0",
+        state, copy, stack_at, registers, saved (60), saved (56), saved (52), code, arena);
+    crate::kernel::log (&said);
+    bump_to (arena + 564, 1);
+}"""),
 ])
 
 # ---------------------------------------------------------------------------
