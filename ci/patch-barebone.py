@@ -97,6 +97,44 @@ patch('src/barebone/agent/linux/frida-kmod.c', [
     ('#include <linux/set_memory.h>\n', ''),
     ('#include <linux/sched/signal.h>\n', ''),
 
+    # Mark the transport legs: write from the server, wake, and the read wait.
+    ("""  if (res != 0)
+    return res;
+
+  frida_wake_agent ();
+
+  return copied;""",
+     """  if (res != 0)
+    return res;
+
+  printk (KERN_INFO "frida: kmod wrote %u\\n", copied);
+  frida_wake_agent ();
+  printk (KERN_INFO "frida: kmod woke\\n");
+
+  return copied;"""),
+
+    ("""  while (kfifo_is_empty (&frida_to_client))
+    {
+      if ((file->f_flags & O_NONBLOCK) != 0)
+        return -EAGAIN;
+
+      if (wait_event_interruptible (frida_readable_wq, !kfifo_is_empty (&frida_to_client)) != 0)
+        return -ERESTARTSYS;
+    }""",
+     """  while (kfifo_is_empty (&frida_to_client))
+    {
+      if ((file->f_flags & O_NONBLOCK) != 0)
+        return -EAGAIN;
+
+      printk (KERN_INFO "frida: kmod read waits\\n");
+      if (wait_event_interruptible (frida_readable_wq, !kfifo_is_empty (&frida_to_client)) != 0)
+      {
+        printk (KERN_INFO "frida: kmod read restarted\\n");
+        return -ERESTARTSYS;
+      }
+      printk (KERN_INFO "frida: kmod read woke\\n");
+    }"""),
+
     ('#include <linux/wait.h>\n', '#include <linux/wait.h>\n' + COMPAT),
 
     ('''#elif defined (CONFIG_ARM64)
