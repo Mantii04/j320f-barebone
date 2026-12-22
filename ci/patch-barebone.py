@@ -478,6 +478,25 @@ patch('src/barebone/agent/src/linux/user.rs', [
 ])
 
 # ---------------------------------------------------------------------------
+# Agent: the arm fault interceptor also patches through _patch_text
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/kfault.rs', [
+    ("""    unsafe { build_resume_stub() };
+
+    unsafe {
+        let addr = target as *mut u32;""",
+     """    unsafe { build_resume_stub() };
+
+    if (_patch_text as *const ()).is_null() {
+        return;
+    }
+
+    unsafe {
+        let addr = target as *mut u32;"""),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: do not jump through a missing patch_text slot
 # ---------------------------------------------------------------------------
 
