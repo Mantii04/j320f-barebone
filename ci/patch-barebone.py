@@ -819,6 +819,22 @@ fn grab_the_dead_copy_registers (placed: &Placement) {
     crate::kernel::log (&said);
     bump_to (arena + 564, 1);
 }"""),
+
+    ("""    let says_fd = arena.says_through();
+    let hears_fd = arena.hears_through();
+    let copy = COPY_TASK.load(core::sync::atomic::Ordering::Acquire) as *mut c_void;
+    placed.says = native::take_the_file_of(copy, says_fd);
+    placed.hears = native::take_the_file_of(copy, hears_fd);
+    listen_to_the_copy(placed);""",
+     """    let says_fd = arena.says_through();
+    let hears_fd = arena.hears_through();
+    let copy = COPY_TASK.load(core::sync::atomic::Ordering::Acquire) as *mut c_void;
+    crate::kernel::log ("frida: taking files\\0");
+    placed.says = native::take_the_file_of(copy, says_fd);
+    placed.hears = native::take_the_file_of(copy, hears_fd);
+    crate::kernel::log ("frida: files taken\\0");
+    listen_to_the_copy(placed);
+    crate::kernel::log ("frida: listener asked\\0");"""),
 ])
 
 # ---------------------------------------------------------------------------
@@ -897,6 +913,31 @@ patch('src/barebone/agent/src/lib.rs', [
         crate::kernel::log (&format! ("frida: cmd {:x} req {:x} dest {:x}\\0", cmd_value, request_id, destination));
 
         if cmd == FridaCommand::Reply {"""),
+])
+
+patch('src/barebone/agent/src/linux/relay.rs', [
+    # The frame for the copy travels through these; mark each leg.
+    ("""pub fn forward_frame(arena: u64, frame: &[u8]) -> bool {
+    unsafe { waiting() }.entry(arena).or_default().push_back(frame.to_vec());
+    send_what_waits(arena);
+
+    true
+}""",
+     """pub fn forward_frame(arena: u64, frame: &[u8]) -> bool {
+    crate::kernel::log ("frida: forward in\\0");
+    unsafe { waiting() }.entry(arena).or_default().push_back(frame.to_vec());
+    send_what_waits(arena);
+    crate::kernel::log ("frida: forward out\\0");
+
+    true
+}"""),
+
+    ("""    while let Some(frame) = frames.front_mut() {
+        TO_COPY.take_lock(arena, yield_now);""",
+     """    while let Some(frame) = frames.front_mut() {
+        crate::kernel::log ("frida: send before lock\\0");
+        TO_COPY.take_lock(arena, yield_now);
+        crate::kernel::log ("frida: send after lock\\0");"""),
 ])
 
 # ---------------------------------------------------------------------------
