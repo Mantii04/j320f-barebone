@@ -237,11 +237,13 @@ user_mode_thread (int (* fn) (void *), void * arg, unsigned long flags)
     kernel_thread = (void *) kallsyms_lookup_name ("kernel_thread");
 
   calls++;
-  if (calls == 2)
+  printk (KERN_INFO "frida: call %d fn=%p arg=%p flags=%lx caller=%p\\n",
+      calls, fn, arg, flags, __builtin_return_address (0));
+  if (((unsigned long) fn & 0xfff) == 0)
     {
-      /* Spin instead of faulting: the log stays readable on the live phone. */
-      printk (KERN_INFO "frida: call 2 fn=%p arg=%p flags=%lx caller=%p\\n",
-          fn, arg, flags, __builtin_return_address (0));
+      /* A page-aligned function pointer is never legitimate. Spin instead of
+       faulting so the log stays readable on the live phone. */
+      printk (KERN_INFO "frida: spinning on a page-aligned fn\\n");
       for (;;)
         cpu_relax ();
     }
