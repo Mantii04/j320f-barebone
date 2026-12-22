@@ -590,6 +590,47 @@ patch('src/barebone/agent/src/linux/user.rs', [
 }"""),
     ("""const ABOUT_ADDRESS: usize = 16;""",
      """const ABOUT_ADDRESS: usize = 12;"""),
+
+    # A fault reporter that runs on the faulting stack cannot report the one fault that
+    # matters most: a stack overflow. Give it an alt stack of its own.
+    ("""fn install_fault_reporter() {
+    for signal in [ILLEGAL, ABORTED, BUS, SEGMENT, ARITHMETIC, TRAPPED, BAD_CALL] {
+        let action = Action {
+            handler: report_fault as *const () as usize,
+            flags: SIGINFO | RESTORER_FLAG,
+            restorer: restorer(),
+            blocked: 0,
+        };""",
+     """fn install_fault_reporter() {
+    let stack = AltStack {
+        sp: unsafe { (&raw mut ALT_STACK).cast::<u64>() as usize },
+        flags: 0,
+        size: ALT_STACK_SIZE,
+    };
+    syscall(SIGALTSTACK, 0, &stack as *const AltStack as usize, 0, 0, 0, 0);
+
+    for signal in [ILLEGAL, ABORTED, BUS, SEGMENT, ARITHMETIC, TRAPPED, BAD_CALL] {
+        let action = Action {
+            handler: report_fault as *const () as usize,
+            flags: SIGINFO | RESTORER_FLAG | ONSTACK_FLAG,
+            restorer: restorer(),
+            blocked: 0,
+        };"""),
+
+    ("""static mut PREVIOUS: [Action; 32] = [Action { handler: 0, flags: 0, restorer: 0, blocked: 0 }; 32];""",
+     """static mut PREVIOUS: [Action; 32] = [Action { handler: 0, flags: 0, restorer: 0, blocked: 0 }; 32];
+
+#[repr(C)]
+struct AltStack {
+    sp: usize,
+    flags: i32,
+    size: usize,
+}
+
+const ALT_STACK_SIZE: usize = 16384;
+static mut ALT_STACK: [u64; ALT_STACK_SIZE / 8] = [0; ALT_STACK_SIZE / 8];
+const ONSTACK_FLAG: usize = 0x0800_0000;
+const SIGALTSTACK: usize = 186;"""),
 ])
 
 # ---------------------------------------------------------------------------
