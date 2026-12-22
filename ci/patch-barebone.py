@@ -699,6 +699,58 @@ use alloc::format;"""),
         crate::kernel::log ("frida: no places\\0");
         return;
     };"""),
+
+    # The copy dies from a fault that its own handler never gets to report, but its
+    # task is left a zombie: the registers saved at the top of its kernel stack
+    # still say where it died. Read them when the listener sees its pipe close.
+    ("""unsafe extern "C" fn carry_what_the_copy_says(argument: *mut c_void, _reason: i32) {
+    let listener = unsafe { Box::from_raw(argument as *mut Listener) };
+
+    while native::wait_for_a_word(listener.says) {
+        crate::nudge_the_loop(crate::glib::wakeup_token());
+    }
+
+    Arena::at(listener.arena).gone();
+    crate::nudge_the_loop(crate::glib::wakeup_token());
+}""",
+     """unsafe extern "C" fn carry_what_the_copy_says(argument: *mut c_void, _reason: i32) {
+    let listener = unsafe { Box::from_raw(argument as *mut Listener) };
+
+    while native::wait_for_a_word(listener.says) {
+        crate::nudge_the_loop(crate::glib::wakeup_token());
+    }
+
+    Arena::at(listener.arena).gone();
+    report_where_the_copy_died (listener.arena);
+    crate::nudge_the_loop(crate::glib::wakeup_token());
+}
+
+fn report_where_the_copy_died (arena: usize) {
+    let copy = COPY_TASK.load (core::sync::atomic::Ordering::Acquire);
+    if copy == 0 {
+        return;
+    }
+    let Some (mut places) = describe_registers () else {
+        return;
+    };
+    if places.stack_of_task == 0 {
+        places.stack_of_task = where_tasks_keep_their_stack ().unwrap_or (0);
+    }
+    if places.stack_of_task == 0 {
+        return;
+    }
+    let registers = registers_of_task (copy, &places);
+    let saved = |at: usize| -> usize {
+        unsafe { ((registers + at) as *const usize).read () }
+    };
+    let code = field_offset ("task_struct", "exit_code")
+        .map (|at| unsafe { ((copy + at) as *const i32).read () as usize })
+        .unwrap_or (0);
+    let said = format!(
+        "frida: copy died: saved pc {:x} lr {:x} sp {:x} code {:x} arena {:x}\\0",
+        saved (60), saved (56), saved (52), code, arena);
+    crate::kernel::log (&said);
+}"""),
 ])
 
 # ---------------------------------------------------------------------------
