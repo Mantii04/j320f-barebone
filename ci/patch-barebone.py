@@ -854,6 +854,37 @@ patch('src/barebone/agent/src/lib.rs', [
 
     ('        let processes = g_variant_builder_end(builder);',
      '        crate::kernel::log ("frida: enumerated\\0");\n        let processes = g_variant_builder_end(builder);'),
+
+    # Where create_script stops: the command is answered asynchronously, so mark the
+    # ask, the callback, and the reply.
+    ('        let source = g_variant_get_string(payload_variant, core::ptr::null_mut());\n        gum_script_backend_create(',
+     '        let source = g_variant_get_string(payload_variant, core::ptr::null_mut());\n        crate::kernel::log ("frida: create script asked\\0");\n        gum_script_backend_create('),
+
+    ('''unsafe extern "C" fn on_script_created(
+    source_object: *mut GObject,
+    result: *mut GAsyncResult,
+    user_data: gpointer,
+) {
+    unsafe {
+        let request_id = *Box::from_raw(user_data as *mut u16);''',
+     '''unsafe extern "C" fn on_script_created(
+    source_object: *mut GObject,
+    result: *mut GAsyncResult,
+    user_data: gpointer,
+) {
+    unsafe {
+        crate::kernel::log ("frida: script created cb\\0");
+        let request_id = *Box::from_raw(user_data as *mut u16);'''),
+
+    ("""        if let Some(serialized) = serialize_message(message) {
+            send_frame(&serialized);
+        }""",
+     """        if let Some(serialized) = serialize_message(message) {
+            crate::kernel::log ("frida: reply out\\0");
+            send_frame(&serialized);
+        } else {
+            crate::kernel::log ("frida: reply unserializable\\0");
+        }"""),
 ])
 
 # ---------------------------------------------------------------------------
