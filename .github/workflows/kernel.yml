@@ -45,14 +45,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential meson ninja-build pkg-config wget \
             gcc-arm-linux-gnueabi bc bison flex libssl-dev libncurses-dev rsync kmod cpio unzip gperf \
-            libc6-i386 lib32z1 lib32stdc++6
+            libc6-i386 lib32z1 lib32stdc++6 ccache
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
           sudo apt-get install -y clang-19 lld-19
-          echo "CC=clang-19" >> "$GITHUB_ENV"
-          echo "CXX=clang++-19" >> "$GITHUB_ENV"
+          echo "CC=ccache clang-19" >> "$GITHUB_ENV"
+          echo "CXX=ccache clang++-19" >> "$GITHUB_ENV"
           ${CROSS}gcc --version | head -1
+
+      - name: Ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: j320f-${{ env.KERNEL_COMMIT }}
+          max-size: 2G
 
       - name: Rust nightly
         run: |
@@ -81,7 +87,9 @@ jobs:
           sed -i 's/^#define THREAD_SIZE_ORDER.*/#define THREAD_SIZE_ORDER\t2/' arch/arm/include/asm/thread_info.h
           grep -n THREAD_SIZE_ORDER arch/arm/include/asm/thread_info.h
           sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"${KERNEL_LOCALVERSION}\"|" .config
-          make ARCH=arm CROSS_COMPILE=${CROSS} HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
+          make ARCH=arm CROSS_COMPILE=${CROSS} CC="ccache ${CROSS}gcc" HOSTCC="ccache gcc" \
+            HOSTCFLAGS="-fcommon -O2 -Wall" -j"$(nproc)" zImage modules
+          ccache -s
 
       - name: Build the none-arm barebone SDK from source
         working-directory: frida-core
@@ -107,6 +115,16 @@ jobs:
             --enable-gumjs --with-devkits=gumjs --with-devkit-symbol-scope=original
           make -j"$(nproc)"
           ls -la build/bindings/gumjs/devkit
+
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            frida-core/src/barebone/agent/target-linux-arm
+          key: cargo-${{ runner.os }}-${{ hashFiles('frida-core/src/barebone/agent/**/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
 
       - name: Build the barebone agent image (arm)
         working-directory: frida-core
@@ -136,7 +154,7 @@ jobs:
           ${CROSS}gcc -v 2>&1 | tail -3
           make -C src/barebone/agent/linux modules \
             KDIR="$GITHUB_WORKSPACE/kernel" ARCH=arm BITS=32 \
-            CROSS_COMPILE=${CROSS} CC=${CROSS}gcc \
+            CROSS_COMPILE=${CROSS} CC="ccache ${CROSS}gcc" \
             FRIDA_SDK="$FRIDA_SDK" GUMJS_DEVKIT_DIR="$GUMJS_DEVKIT_DIR"
 
       - name: Collect
