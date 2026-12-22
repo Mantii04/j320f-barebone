@@ -552,6 +552,47 @@ pub(crate) unsafe fn init_gum_without_exceptor() {
 ])
 
 # ---------------------------------------------------------------------------
+# Agent: record a fault before trying to recover from it
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/user.rs', [
+    ("""unsafe extern "C" fn report_fault(signal: usize, about: usize, running: usize) {
+    if unsafe { recovered(signal, about, running) } {
+        return;
+    }
+
+    if unsafe { chained_to_previous(signal, about, running) } {
+        return;
+    }
+
+    let arena = Arena::at(unsafe { ARENA });
+
+    arena.note(FAULTED);""",
+     """unsafe extern "C" fn report_fault(signal: usize, about: usize, running: usize) {
+    let arena = Arena::at(unsafe { ARENA });
+
+    arena.note(FAULTED);"""),
+    ("""    arena.tell_the_kernel_half();
+
+    syscall(EXIT_GROUP, 1, 0, 0, 0, 0, 0);
+}""",
+     """    arena.tell_the_kernel_half();
+
+    if unsafe { recovered(signal, about, running) } {
+        return;
+    }
+
+    if unsafe { chained_to_previous(signal, about, running) } {
+        return;
+    }
+
+    syscall(EXIT_GROUP, 1, 0, 0, 0, 0, 0);
+}"""),
+    ("""const ABOUT_ADDRESS: usize = 16;""",
+     """const ABOUT_ADDRESS: usize = 12;"""),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: injection.rs tracing for the copy handoff
 # ---------------------------------------------------------------------------
 
