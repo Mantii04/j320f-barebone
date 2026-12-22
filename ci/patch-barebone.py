@@ -478,6 +478,28 @@ patch('src/barebone/agent/src/linux/user.rs', [
 ])
 
 # ---------------------------------------------------------------------------
+# Agent: do not jump through a missing patch_text slot
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/native.rs', [
+    ("""    unsafe {
+        for i in 0..len / 4 {
+            let insn = (data as *const u32).add(i).read_unaligned();
+            _patch_text((address as usize + (i * 4)) as *mut c_void, insn);
+        }
+    }""",
+     """    unsafe {
+        if (_patch_text as *const ()).is_null() {
+            return false;
+        }
+        for i in 0..len / 4 {
+            let insn = (data as *const u32).add(i).read_unaligned();
+            _patch_text((address as usize + (i * 4)) as *mut c_void, insn);
+        }
+    }"""),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: split the copy's gum init into exit stages (8-11)
 # ---------------------------------------------------------------------------
 
