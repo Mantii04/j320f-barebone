@@ -994,6 +994,26 @@ patch('src/barebone/agent/src/lib.rs', [
     }
     kernel::wake(token);
 }"""),
+
+    ("""            dispatch_pending_work(main_context);
+        }
+    }
+}""",
+     """            crate::kernel::log ("frida: loop turn\\0");
+            dispatch_pending_work(main_context);
+        }
+    }
+}"""),
+])
+
+patch('src/barebone/agent/src/hostlink_chardev.rs', [
+    ("""            if let Some(cb) = self.on_rx {
+                cb(&frame[..need]);
+            }""",
+     """            if let Some(cb) = self.on_rx {
+                crate::kernel::log (&format! ("frida: link frame {:x}\\0", need));
+                cb(&frame[..need]);
+            }"""),
 ])
 
 # ---------------------------------------------------------------------------
