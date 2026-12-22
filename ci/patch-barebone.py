@@ -415,10 +415,32 @@ pub fn current_task() -> u64 {
 
 patch('src/barebone/agent/src/linux/user.rs', [
     ("""pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
-    let arena = Arena::at(begins);""",
+    let arena = Arena::at(begins);
+
+    super::facade::select_user();""",
      """pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
-    syscall(EXIT, 0, 0, 0, 0, 0, 0);
-    let arena = Arena::at(begins);"""),
+    let arena = Arena::at(begins);
+    let stage = arena.home() % 4;
+    if stage == 0 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
+
+    super::facade::select_user();"""),
+    ("""    stand_on_a_thread_pointer();
+    install_fault_reporter();""",
+     """    stand_on_a_thread_pointer();
+    if stage == 1 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
+    install_fault_reporter();"""),
+    ("""    let context = unsafe { crate::adopt_js_context() };
+    unsafe { CONTEXT = context };""",
+     """    let context = unsafe { crate::adopt_js_context() };
+    unsafe { CONTEXT = context };
+    if stage == 2 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
+    ("""    open_the_channels(arena);
+
+    arena.report_home();""",
+     """    open_the_channels(arena);
+    if stage == 3 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
+
+    arena.report_home();"""),
 ])
 
 # ---------------------------------------------------------------------------
