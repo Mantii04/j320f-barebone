@@ -464,18 +464,6 @@ pub fn current_task() -> u64 {
     let task = unsafe { ((thread_info + 12) as *const u32).read() };
     task as u64
 }'''),
-
-    ('''    unsafe { _finish_wait(waiters, waiter) };''',
-     '''    unsafe { _finish_wait(waiters, waiter) };
-    log ("frida: wait done\\0");'''),
-
-    ('''            None => unsafe { _schedule() },
-        }
-    }''',
-     '''            None => unsafe { _schedule() },
-        }
-        log ("frida: woke\\0");
-    }'''),
 ])
 
 # ---------------------------------------------------------------------------
