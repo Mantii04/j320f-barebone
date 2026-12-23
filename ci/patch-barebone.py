@@ -679,6 +679,19 @@ patch('src/barebone/agent/src/linux/injection.rs', [
         });
     }
 }"""),
+    ("""    unsafe {
+        let registered = _tracepoint_probe_register(___tracepoint_sched_process_exec,
+            EXEC_PROBE as *mut c_void, ptr::null_mut());
+        super::native::log(if registered == 0 {""",
+     """    unsafe {
+        super::native::log(if ___tracepoint_sched_process_exec as usize == 0xc0b1d68c {
+            \"frida: exec tp matches\\0\"
+        } else {
+            \"frida: exec tp differs\\0\"
+        });
+        let registered = _tracepoint_probe_register(___tracepoint_sched_process_exec,
+            EXEC_PROBE as *mut c_void, ptr::null_mut());
+        super::native::log(if registered == 0 {"""),
     # And one line from the fork probe, to know whether tracepoint
     # callbacks from the agent run at all on this kernel.
     ("""pub unsafe extern "C" fn frida_cb_thread_appeared(_data: *mut c_void, _parent: *mut c_void,
