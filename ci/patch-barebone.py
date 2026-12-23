@@ -1790,3 +1790,16 @@ unsafe fn says(task: usize, at: usize, wanted: &[u8]) -> bool {
 
 const STOP: c_int = 19;"""),
 ])
+
+# ---------------------------------------------------------------------------
+# Module 73: task_struct.comm is not in the layout the kernel half reads
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/linux/frida-kmod.c', [
+    # field_offset () only knows the fields listed in frida_kmod_layout (this
+    # kernel has no BTF). comm was missing, so the zygote test and the
+    # frida-server skip both silently read None and did nothing.
+    ("""  FRIDA_FIELD (task_struct, tgid),""",
+     """  FRIDA_FIELD (task_struct, tgid),
+  FRIDA_FIELD (task_struct, comm),"""),
+])
