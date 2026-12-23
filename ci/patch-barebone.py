@@ -1428,3 +1428,37 @@ patch('src/barebone/agent/src/lib.rs', [
         tell_the_host_of_a_spawn(id, said.as_ptr() as *const u8);
     });"""),
 ])
+
+patch('src/barebone/agent/src/lib.rs', [
+    # On Linux the main loop never calls serve_the_kernel_half (that watch is
+    # only installed for blob/xnu builds), so a held spawn is never reported.
+    ("""        loop {
+            #[cfg(not(any(feature = \"blob\", feature = \"xnu-core\")))]
+            transport_get_unchecked().process();
+
+            if stop_requested() {
+                return;
+            }
+
+            dispatch_pending_work(main_context);
+        }""",
+     """        loop {
+            #[cfg(not(any(feature = \"blob\", feature = \"xnu-core\")))]
+            transport_get_unchecked().process();
+
+            #[cfg(feature = \"linux-injected\")]
+            {
+                kernel::drain_pending_spawn();
+                kernel::tell_of_held_spawns(&mut |id, program| {
+                    let said = alloc::ffi::CString::new(program).unwrap();
+                    tell_the_host_of_a_spawn(id, said.as_ptr() as *const u8);
+                });
+            }
+
+            if stop_requested() {
+                return;
+            }
+
+            dispatch_pending_work(main_context);
+        }"""),
+])
