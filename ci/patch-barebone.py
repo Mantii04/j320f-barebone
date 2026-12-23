@@ -1464,3 +1464,167 @@ patch('src/barebone/agent/src/lib.rs', [
             crate::kernel::wait (crate::glib::wakeup_token (), Some (1_000), &mut || false);
         }"""),
 ])
+
+# ---------------------------------------------------------------------------
+# Module 70: zygote-fork gating (an app is forked, never exec'd) and the
+# held-spawn park that linux_binprm's missing filename offset used to skip
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/injection.rs', [
+    # The fork probe needs the tracepoint NAME on this 3.10 kernel, like the
+    # exec probe, and the early return that disabled it is no longer wanted:
+    # a zygote fork is the real app spawn.
+    ("""fn watch_the_threads() {
+    return;
+    #[allow(unreachable_code)]
+    if WATCHING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+
+    unsafe {
+        _tracepoint_probe_register(___tracepoint_sched_process_fork,
+            THREAD_APPEARED_PROBE as *mut c_void, ptr::null_mut());
+        _tracepoint_probe_register(___tracepoint_sched_process_exit,
+            THREAD_LEFT_PROBE as *mut c_void, ptr::null_mut());
+    }
+}""",
+     """fn watch_the_threads() {
+    if WATCHING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+
+    unsafe {
+        let fork_name = *((___tracepoint_sched_process_fork as *const *const u8));
+        _tracepoint_probe_register(fork_name as *mut c_void,
+            THREAD_APPEARED_PROBE as *mut c_void, ptr::null_mut());
+    }
+}"""),
+    # Register the fork probe as soon as gating turns on, before any attach.
+    ("""pub fn hold_what_is_spawned() {
+    if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }""",
+     """pub fn hold_what_is_spawned() {
+    watch_the_threads();
+    if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }"""),
+    # Hold a zygote child before it runs: that is where an app is born.
+    ("""    if !SAID.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        super::native::log("frida: fork probe fired\\0");
+    }
+    note_a_thread(child as usize, false);""",
+     """    if !SAID.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        super::native::log("frida: fork probe fired\\0");
+    }
+    if unsafe { super::spawn::hold_a_zygote_child(_parent as usize, child as usize) } {
+        return;
+    }
+    note_a_thread(child as usize, false);"""),
+    # linux_binprm.filename has no offset on this kernel, and the early
+    # return on it meant the held id was never parked: report the hold
+    # anyway, the name is only cosmetic.
+    ("""    let Some(id) = id_of(task as usize) else {
+        return;
+    };
+    let Some(at) = field_offset("linux_binprm", "filename") else {
+        return;
+    };
+    super::spawn::note_a_held_spawn(id, unsafe {
+        ((program as usize + at) as *const *const u8).read()
+    });""",
+     """    let Some(id) = id_of(task as usize) else {
+        return;
+    };
+    let name = match field_offset("linux_binprm", "filename") {
+        Some(at) => unsafe { ((program as usize + at) as *const *const u8).read() },
+        None => ptr::null(),
+    };
+    super::spawn::note_a_held_spawn(id, name);"""),
+])
+
+patch('src/barebone/agent/src/linux/spawn.rs', [
+    ("""use super::native;
+use super::processes::task_with_id;""",
+     """use super::layout::field_offset;
+use super::native;
+use super::processes::task_with_id;"""),
+    # Say when the id is parked, and carry which kind of hold it is so the
+    # host can tell a zygote child from an exec'd command.
+    ("""pub fn note_a_held_spawn(id: u32, _program: *const u8) {
+    HELD_ID.store(id, Ordering::Release);
+}
+
+static HELD_ID: AtomicU32 = AtomicU32::new(0);""",
+     """pub fn note_a_held_spawn(id: u32, _program: *const u8) {
+    HELD_ID.store(id, Ordering::Release);
+    HELD_KIND.store(1, Ordering::Release);
+    native::log("frida: held id parked\\0");
+}
+
+static HELD_ID: AtomicU32 = AtomicU32::new(0);
+static HELD_KIND: AtomicU32 = AtomicU32::new(0);"""),
+    ("""pub fn tell_of_held_spawns(say: &mut dyn FnMut(u32, &[u8])) {
+    let id = HELD_ID.swap(0, Ordering::AcqRel);
+    if id != 0 {
+        crate::kernel::log("frida: held id drained\\0");
+        unsafe { held_spawns() }.push((id, b"spawn".to_vec()));
+    }""",
+     """pub fn tell_of_held_spawns(say: &mut dyn FnMut(u32, &[u8])) {
+    let id = HELD_ID.swap(0, Ordering::AcqRel);
+    if id != 0 {
+        let kind = HELD_KIND.swap(0, Ordering::AcqRel);
+        crate::kernel::log("frida: held id drained\\0");
+        let name = if kind == 2 { b"zygote".to_vec() } else { b"spawn".to_vec() };
+        unsafe { held_spawns() }.push((id, name));
+    }"""),
+    ("""pub fn a_spawn_is_held() -> bool {
+    HELD_ID.load(Ordering::Acquire) != 0 || !unsafe { held_spawns() }.is_empty()
+}""",
+     """pub fn a_spawn_is_held() -> bool {
+    HELD_ID.load(Ordering::Acquire) != 0 || !unsafe { held_spawns() }.is_empty()
+}
+
+// Runs in the fork tracepoint, in atomic context: no allocation.
+pub unsafe fn hold_a_zygote_child(parent: usize, child: usize) -> bool {
+    let Some(comm_at) = field_offset("task_struct", "comm") else {
+        return false;
+    };
+    let comm = (parent + comm_at) as *const u8;
+    let wanted = b"zygote";
+    let mut i = 0;
+    while i < wanted.len() {
+        if unsafe { comm.add(i).read() } != wanted[i] {
+            return false;
+        }
+        i += 1;
+    }
+
+    let (Some(pid_at), Some(tgid_at)) = (field_offset("task_struct", "pid"),
+            field_offset("task_struct", "tgid")) else {
+        return false;
+    };
+    if unsafe { ((child + pid_at) as *const u32).read() }
+            != unsafe { ((child + tgid_at) as *const u32).read() } {
+        return false;
+    }
+    native::log("frida: zygote fork\\0");
+
+    if !GATING.load(Ordering::Acquire) {
+        return false;
+    }
+    let Some(id) = super::processes::id_of(child) else {
+        return false;
+    };
+
+    native::send_signal(STOP, child);
+    HELD_ID.store(id, Ordering::Release);
+    HELD_KIND.store(2, Ordering::Release);
+    native::log("frida: zygote fork held\\0");
+    // No glib wakeup from the fork path: the main loop drains within a millisecond.
+
+    true
+}
+
+const STOP: c_int = 19;"""),
+])
