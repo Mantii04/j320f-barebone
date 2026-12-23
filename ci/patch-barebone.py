@@ -685,6 +685,12 @@ patch('src/barebone/agent/src/linux/injection.rs', [
         super::native::log(if registered == 0 {""",
      """    unsafe {
         let tp = ___tracepoint_sched_process_exec as usize;
+        let reg = _tracepoint_probe_register as usize;
+        super::native::log(if reg == 0xc0099428 {
+            \"frida: reg matches\\0\"
+        } else {
+            \"frida: reg differs\\0\"
+        });
         let key_before = ((tp + 4) as *const u32).read();
         let funcs_before = ((tp + 16) as *const u32).read();
         super::native::log(if key_before != 0 { \"frida: key on\\0\" } else { \"frida: key off\\0\" });
