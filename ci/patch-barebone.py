@@ -1050,6 +1050,20 @@ patch('src/barebone/agent/src/linux/native.rs', [
 ])
 
 patch('src/barebone/agent/src/linux/mapped.rs', [
+    # Bionic does not export _dl_debug_state; its rendezvous is the empty
+    # rtld_db_dlactivity that r_debug.r_brk points at (verified on the J3's
+    # /system/bin/linker: dynsym 0x10997, r_debug at .data 0x61174 with
+    # r_brk = 0x10997). Matching either name keeps glibc working too.
+    ("""            if unsafe { core::ffi::CStr::from_ptr(name) } == c"_dl_debug_state" {
+                found = address;
+            }""",
+     """            let named = unsafe { core::ffi::CStr::from_ptr(name) };
+            if named == c"_dl_debug_state" || named == c"rtld_db_dlactivity" {
+                found = address;
+            }"""),
+])
+
+patch('src/barebone/agent/src/linux/mapped.rs', [
     # The copy is a kernel thread with a borrowed mm: /proc/self/maps is empty for it.
     # The process it lives in is the one to read, as threads.rs already does.
     ("""pub fn enumerate_ranges(found: &mut dyn FnMut(u64, u64, u32)) {""",
