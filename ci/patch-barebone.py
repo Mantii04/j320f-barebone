@@ -467,55 +467,6 @@ pub fn current_task() -> u64 {
 ])
 
 # ---------------------------------------------------------------------------
-# Agent: let the copy's userland entry leave immediately (handoff bisect)
-# ---------------------------------------------------------------------------
-
-patch('src/barebone/agent/src/linux/user.rs', [
-    ("""pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
-    let arena = Arena::at(begins);
-
-    super::facade::select_user();""",
-     """pub extern "C" fn frida_linux_user_entry(begins: usize) -> ! {
-    let arena = Arena::at(begins);
-    let stage = arena.home() % 32;
-    unsafe { crate::BISECT_STAGE = stage as usize };
-    if stage == 0 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
-
-    super::facade::select_user();"""),
-    ("""    stand_on_a_thread_pointer();
-    install_fault_reporter();""",
-     """    stand_on_a_thread_pointer();
-    if stage == 1 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
-    install_fault_reporter();
-    if stage == 2 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
-    ("""    unsafe { crate::init_gum_without_exceptor() };""",
-     """    unsafe { crate::init_gum_without_exceptor() };
-    if stage == 3 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
-    ("""    let context = unsafe { crate::adopt_js_context() };
-    unsafe { CONTEXT = context };""",
-     """    let context = unsafe { crate::adopt_js_context() };
-    unsafe { CONTEXT = context };
-    if stage == 4 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }"""),
-    ("""    open_the_channels(arena);
-
-    arena.report_home();""",
-     """    open_the_channels(arena);
-    if stage == 5 { syscall(EXIT, 0, 0, 0, 0, 0, 0); }
-    if stage == 12 { loop { core::hint::spin_loop(); } }
-
-    arena.report_home();
-    if stage == 13 { loop { core::hint::spin_loop(); } }
-    arena.tell_the_kernel_half();
-    if stage == 14 { loop { core::hint::spin_loop(); } }"""),
-    ("""    crate::watch_for_work(context, a_frame_is_waiting, serve_the_copy);
-    crate::watch_a_descriptor(context, unsafe { LOOP_WAKEUP_POLL_FD }, frida_poll);""",
-     """    crate::watch_for_work(context, a_frame_is_waiting, serve_the_copy);
-    if stage == 15 { loop { core::hint::spin_loop(); } }
-    crate::watch_a_descriptor(context, unsafe { LOOP_WAKEUP_POLL_FD }, frida_poll);
-    if stage == 16 { loop { core::hint::spin_loop(); } }"""),
-])
-
-# ---------------------------------------------------------------------------
 # Agent: the arm fault interceptor also patches through _patch_text
 # ---------------------------------------------------------------------------
 
