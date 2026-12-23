@@ -1000,12 +1000,7 @@ patch('src/barebone/agent/src/lib.rs', [
     }
 }""",
      """            g_main_context_iteration (main_context, 0);
-            crate::kernel::yield_now ();
-            if kernel_half_has_work () || stop_requested () {
-                crate::kernel::wait (crate::glib::wakeup_token (), Some (1_000), &mut || false);
-            } else {
-                crate::kernel::wait (crate::glib::wakeup_token (), Some (50_000), &mut || kernel_half_has_work () || stop_requested ());
-            }
+            crate::kernel::wait (crate::glib::wakeup_token (), Some (1_000), &mut || false);
         }
     }
 }"""),
