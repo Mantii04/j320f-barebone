@@ -664,6 +664,21 @@ patch('src/barebone/agent/src/linux/injection.rs', [
     if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
         return;
     }"""),
+    ("""    unsafe {
+        _tracepoint_probe_register(___tracepoint_sched_process_exec,
+            EXEC_PROBE as *mut c_void, ptr::null_mut());
+    }
+}""",
+     """    unsafe {
+        let registered = _tracepoint_probe_register(___tracepoint_sched_process_exec,
+            EXEC_PROBE as *mut c_void, ptr::null_mut());
+        super::native::log(if registered == 0 {
+            \"frida: exec probe registered\\0\"
+        } else {
+            \"frida: exec probe register failed\\0\"
+        });
+    }
+}"""),
     # Trace the exec probe so one launch says which branch it takes.
     ("""    if !super::spawn::holds_this_one(task as usize) {
         return;
