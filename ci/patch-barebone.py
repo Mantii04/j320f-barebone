@@ -1440,7 +1440,8 @@ patch('src/barebone/agent/src/lib.rs', [
                 return;
             }
 
-            dispatch_pending_work(main_context);
+            g_main_context_iteration (main_context, 0);
+            crate::kernel::wait (crate::glib::wakeup_token (), Some (1_000), &mut || false);
         }""",
      """        loop {
             #[cfg(not(any(feature = \"blob\", feature = \"xnu-core\")))]
@@ -1459,6 +1460,7 @@ patch('src/barebone/agent/src/lib.rs', [
                 return;
             }
 
-            dispatch_pending_work(main_context);
+            g_main_context_iteration (main_context, 0);
+            crate::kernel::wait (crate::glib::wakeup_token (), Some (1_000), &mut || false);
         }"""),
 ])
