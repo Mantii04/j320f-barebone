@@ -1094,6 +1094,16 @@ pub fn enumerate_ranges(found: &mut dyn FnMut(u64, u64, u32)) {
     ("""fn mapped_images() -> Vec<Image> {""",
      """fn mapped_images() -> Vec<Image> {
     super::user::count_a_visit(1060);"""),
+
+    # Each image is read and parsed in full, and big apps carry 150-odd of
+    # them with huge ELFs: try the linker (where the rendezvous lives, on
+    # bionic and on glibc) before anything else.
+    ("""    for image in mapped_images() {
+        let mut on_export = |name: *const crate::bindings::gchar, address: u64| {""",
+     """    let mut images = mapped_images();
+    images.sort_by_key(|image| !(image.path.contains("linker") || image.path.contains("ld-")));
+    for image in images {
+        let mut on_export = |name: *const crate::bindings::gchar, address: u64| {"""),
 ])
 
 patch('src/barebone/agent/src/linux/threads.rs', [
