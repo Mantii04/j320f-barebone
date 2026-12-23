@@ -1370,7 +1370,9 @@ patch('src/barebone/agent/src/linux/spawn.rs', [
 }""",
      """pub fn note_a_held_spawn(id: u32, _program: *const u8) {
     HELD_ID.store(id, Ordering::Release);
-}"""),
+}
+
+static HELD_ID: AtomicU32 = AtomicU32::new(0);"""),
     ("""pub fn tell_of_held_spawns(say: &mut dyn FnMut(u32, &[u8])) {
     for (id, program) in core::mem::take(unsafe { held_spawns() }) {
         say(id, &program);
@@ -1384,7 +1386,5 @@ patch('src/barebone/agent/src/linux/spawn.rs', [
     for (id, program) in core::mem::take(unsafe { held_spawns() }) {
         say(id, &program);
     }
-
-    static HELD_ID: AtomicU32 = AtomicU32::new(0);
 }"""),
 ])
