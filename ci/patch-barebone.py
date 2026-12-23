@@ -737,6 +737,25 @@ patch('src/barebone/agent/src/linux/injection.rs', [
 
     native::send_signal(STOP, task as usize);"""),
 
+    # Never hold frida's own tasks, or gating deadlocks the server itself.
+    ("""    super::native::log(\"frida: exec held\\0\");
+
+    native::send_signal(STOP, task as usize);""",
+     """    super::native::log(\"frida: exec held\\0\");
+
+    if let Some (at) = field_offset (\"task_struct\", \"comm\") {
+        let name = (task as usize + at) as *const u8;
+        let wanted = b\"frida\";
+        let mut i = 0;
+        while i < wanted.len () && name.add (i).read () == wanted[i] {
+            i += 1;
+        }
+        if i == wanted.len () {
+            return;
+        }
+    }
+    native::send_signal(STOP, task as usize);"""),
+
     ("""use alloc::boxed::Box;""",
      """use alloc::boxed::Box;
 use alloc::format;"""),
