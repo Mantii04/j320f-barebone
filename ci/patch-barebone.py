@@ -1359,3 +1359,32 @@ AGENT_CFLAGS ?= --target=armv7a-none-eabi -mfloat-abi=soft -mfpu=none
 else
 $(error Unsupported ARCH'''),
 ])
+
+patch('src/barebone/agent/src/linux/spawn.rs', [
+    # The exec tracepoint callback runs in atomic context ("scheduling while
+    # atomic" in dmesg): no Vec allocation there. Park the id and let the loop
+    # move it into the list.
+    ("""pub fn note_a_held_spawn(id: u32, program: *const u8) {
+    let said = unsafe { core::ffi::CStr::from_ptr(program.cast()) };
+    unsafe { held_spawns() }.push((id, said.to_bytes().to_vec()));
+}""",
+     """pub fn note_a_held_spawn(id: u32, _program: *const u8) {
+    HELD_ID.store(id, Ordering::Release);
+}"""),
+    ("""pub fn tell_of_held_spawns(say: &mut dyn FnMut(u32, &[u8])) {
+    for (id, program) in core::mem::take(unsafe { held_spawns() }) {
+        say(id, &program);
+    }
+}""",
+     """pub fn tell_of_held_spawns(say: &mut dyn FnMut(u32, &[u8])) {
+    let id = HELD_ID.swap(0, Ordering::AcqRel);
+    if id != 0 {
+        unsafe { held_spawns() }.push((id, b\"spawn\".to_vec()));
+    }
+    for (id, program) in core::mem::take(unsafe { held_spawns() }) {
+        say(id, &program);
+    }
+
+    static HELD_ID: AtomicU32 = AtomicU32::new(0);
+}"""),
+])
