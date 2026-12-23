@@ -548,7 +548,7 @@ pub(crate) unsafe fn init_gum_without_exceptor() {
         if BISECT_STAGE == 10 { park_here (); }
         bindings::g_log_set_default_handler(Some(signed_to_be_called_back(frida_log_handler, 0)), ptr::null_mut());
         gum_script_scheduler_disable_background_thread(gum_script_backend_get_scheduler());
-        warm_async_io ();
+        /* warm_async_io () is left for later: it panics the kernel in the copy. */
         if BISECT_STAGE == 11 { park_here (); }
     }
 }"""),
