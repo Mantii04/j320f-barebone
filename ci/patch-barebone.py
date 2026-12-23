@@ -1405,4 +1405,12 @@ static HELD_ID: AtomicU32 = AtomicU32::new(0);"""),
         say(id, &program);
     }
 }"""),
+    # The loop only calls the reporting path when this says yes, and the id
+    # parked by the exec callback is not in the list yet.
+    ("""pub fn a_spawn_is_held() -> bool {
+    !unsafe { held_spawns() }.is_empty()
+}""",
+     """pub fn a_spawn_is_held() -> bool {
+    HELD_ID.load(Ordering::Acquire) != 0 || !unsafe { held_spawns() }.is_empty()
+}"""),
 ])
