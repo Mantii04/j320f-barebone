@@ -743,6 +743,24 @@ patch('src/barebone/agent/src/linux/injection.rs', [
     native::send_signal(STOP, task as usize);""",
      """    super::native::log(\"frida: exec held\\0\");
 
+    if let Some (at) = field_offset (\"linux_binprm\", \"filename\") {
+        let name = ((program as usize + at) as *const *const u8).read ();
+        let mut buf = [0u8; 16];
+        let mut i = 0;
+        while i < 15 {
+            let b = name.add (i).read ();
+            if b == 0 {
+                break;
+            }
+            buf[i] = b;
+            i += 1;
+        }
+        buf[i] = 0;
+        if let Ok (said) = core::str::from_utf8 (&buf[..i]) {
+            super::native::log (said);
+        }
+    }
+
     if let Some (at) = field_offset (\"task_struct\", \"comm\") {
         let name = (task as usize + at) as *const u8;
         let wanted = b\"frida\";
