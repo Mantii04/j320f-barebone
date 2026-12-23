@@ -652,6 +652,19 @@ const SIGALTSTACK: usize = 186;"""),
 # ---------------------------------------------------------------------------
 
 patch('src/barebone/agent/src/linux/injection.rs', [
+    # The exec probe that holds a spawned task was disabled with an early
+    # return during debugging; without it spawn gating holds nothing.
+    ("""pub fn hold_what_is_spawned() {
+    return;
+    #[allow(unreachable_code)]
+    if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }""",
+     """pub fn hold_what_is_spawned() {
+    if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }"""),
+
     ("""use alloc::boxed::Box;""",
      """use alloc::boxed::Box;
 use alloc::format;"""),
