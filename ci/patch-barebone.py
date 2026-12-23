@@ -1628,3 +1628,58 @@ pub unsafe fn hold_a_zygote_child(parent: usize, child: usize) -> bool {
 
 const STOP: c_int = 19;"""),
 ])
+
+# ---------------------------------------------------------------------------
+# Module 71: gating holds zygote children only
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/injection.rs', [
+    # Holding every exec wedges the launch commands themselves (they are the
+    # first execs after gating turns on), and an app is forked from zygote,
+    # never exec'd. The fork probe is the whole gate.
+    ("""pub fn hold_what_is_spawned() {
+    watch_the_threads();
+    if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+
+    unsafe {
+        let tp = ___tracepoint_sched_process_exec as usize;
+        let reg = _tracepoint_probe_register as usize;
+        super::native::log(if reg == 0xc0099428 {
+            "frida: reg matches\\0"
+        } else {
+            "frida: reg differs\\0"
+        });
+        let key_before = ((tp + 4) as *const u32).read();
+        let funcs_before = ((tp + 16) as *const u32).read();
+        super::native::log(if key_before != 0 { "frida: key on\\0" } else { "frida: key off\\0" });
+        super::native::log(if funcs_before != 0 { "frida: funcs set\\0" } else { "frida: funcs empty\\0" });
+        let tp_name = *((___tracepoint_sched_process_exec as *const *const u8));
+        let registered = _tracepoint_probe_register(tp_name as *mut c_void,
+            EXEC_PROBE as *mut c_void, ptr::null_mut());
+        let digits = b"0123456789abcdef";
+        let code = (registered as u32) & 0xff;
+        let mut line = [b'f',b'r',b'i',b'd',b'a',b':',b'r',b'e',b't',b' ',b'0',b'x',0,0,0];
+        line[12] = digits[(code >> 4) as usize];
+        line[13] = digits[(code & 0xf) as usize];
+        super::native::log(core::str::from_utf8(&line).unwrap());
+        let key_after = ((tp + 4) as *const u32).read();
+        let funcs_after = ((tp + 16) as *const u32).read();
+        super::native::log(if key_after != 0 { "frida: key now on\\0" } else { "frida: key now off\\0" });
+        super::native::log(if funcs_after != 0 { "frida: funcs now set\\0" } else { "frida: funcs now empty\\0" });
+        super::native::log(if registered == 0 {
+            "frida: exec probe registered\\0"
+        } else {
+            "frida: exec probe register failed\\0"
+        });
+    }
+}
+""",
+     """pub fn hold_what_is_spawned() {
+    watch_the_threads();
+    if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+}"""),
+])
