@@ -467,6 +467,20 @@ pub fn current_task() -> u64 {
 ])
 
 # ---------------------------------------------------------------------------
+# Agent: g_usleep passes a null token to g_wait_sleep
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/glib.rs', [
+    # g_usleep calls g_wait_sleep with a null token and only a timeout.
+    # The check closure then calls g_wait_is_set(null), which reads
+    # [token + 4] and faults - Thread.sleep(>0) died there.
+    ("""    kernel::wait(event, timeout, &mut || unsafe { g_wait_is_set(token) != 0 });""",
+     """    kernel::wait(event, timeout, &mut || {
+        !token.is_null() && unsafe { g_wait_is_set(token) != 0 }
+    });"""),
+])
+
+# ---------------------------------------------------------------------------
 # Agent: the arm fault interceptor also patches through _patch_text
 # ---------------------------------------------------------------------------
 
