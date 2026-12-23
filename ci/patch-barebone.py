@@ -1683,3 +1683,110 @@ patch('src/barebone/agent/src/linux/injection.rs', [
     }
 }"""),
 ])
+
+# ---------------------------------------------------------------------------
+# Module 72: find zygote by what the kernel really calls it
+# ---------------------------------------------------------------------------
+
+patch('src/barebone/agent/src/linux/spawn.rs', [
+    # /proc/<zygote>/comm is "main" on this ROM (ps shows the argv[0]
+    # "zygote"), so matching the comm against "zygote" never held a child.
+    # Zygote is the "main" task whose parent is init.
+    ("""pub unsafe fn hold_a_zygote_child(parent: usize, child: usize) -> bool {
+    let Some(comm_at) = field_offset("task_struct", "comm") else {
+        return false;
+    };
+    let comm = (parent + comm_at) as *const u8;
+    let wanted = b"zygote";
+    let mut i = 0;
+    while i < wanted.len() {
+        if unsafe { comm.add(i).read() } != wanted[i] {
+            return false;
+        }
+        i += 1;
+    }
+
+    let (Some(pid_at), Some(tgid_at)) = (field_offset("task_struct", "pid"),
+            field_offset("task_struct", "tgid")) else {
+        return false;
+    };
+    if unsafe { ((child + pid_at) as *const u32).read() }
+            != unsafe { ((child + tgid_at) as *const u32).read() } {
+        return false;
+    }
+    native::log("frida: zygote fork\\0");
+
+    if !GATING.load(Ordering::Acquire) {
+        return false;
+    }
+    let Some(id) = super::processes::id_of(child) else {
+        return false;
+    };
+
+    native::send_signal(STOP, child);
+    HELD_ID.store(id, Ordering::Release);
+    HELD_KIND.store(2, Ordering::Release);
+    native::log("frida: zygote fork held\\0");
+    // No glib wakeup from the fork path: the main loop drains within a millisecond.
+
+    true
+}
+
+const STOP: c_int = 19;""",
+     """pub unsafe fn hold_a_zygote_child(parent: usize, child: usize) -> bool {
+    let Some(comm_at) = field_offset("task_struct", "comm") else {
+        return false;
+    };
+    // Zygote's main thread is comm "main" on this ROM (its argv[0] is
+    // "zygote"), and its parent is init: that pair identifies the app forker.
+    if !unsafe { says(parent, comm_at, b"main") } {
+        return false;
+    }
+    let Some(parent_at) = field_offset("task_struct", "real_parent") else {
+        return false;
+    };
+    let grandparent = unsafe { ((parent + parent_at) as *const usize).read() };
+    if !unsafe { says(grandparent, comm_at, b"init") } {
+        return false;
+    }
+
+    let (Some(pid_at), Some(tgid_at)) = (field_offset("task_struct", "pid"),
+            field_offset("task_struct", "tgid")) else {
+        return false;
+    };
+    if unsafe { ((child + pid_at) as *const u32).read() }
+            != unsafe { ((child + tgid_at) as *const u32).read() } {
+        return false;
+    }
+    native::log("frida: zygote fork\\0");
+
+    if !GATING.load(Ordering::Acquire) {
+        return false;
+    }
+    let Some(id) = super::processes::id_of(child) else {
+        return false;
+    };
+
+    native::send_signal(STOP, child);
+    HELD_ID.store(id, Ordering::Release);
+    HELD_KIND.store(2, Ordering::Release);
+    native::log("frida: zygote fork held\\0");
+    // No glib wakeup from the fork path: the main loop drains within a millisecond.
+
+    true
+}
+
+unsafe fn says(task: usize, at: usize, wanted: &[u8]) -> bool {
+    let comm = (task + at) as *const u8;
+    let mut i = 0;
+    while i < wanted.len() {
+        if unsafe { comm.add(i).read() } != wanted[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+const STOP: c_int = 19;"""),
+])
