@@ -695,7 +695,8 @@ patch('src/barebone/agent/src/linux/injection.rs', [
         let funcs_before = ((tp + 16) as *const u32).read();
         super::native::log(if key_before != 0 { \"frida: key on\\0\" } else { \"frida: key off\\0\" });
         super::native::log(if funcs_before != 0 { \"frida: funcs set\\0\" } else { \"frida: funcs empty\\0\" });
-        let registered = _tracepoint_probe_register(___tracepoint_sched_process_exec,
+        let tp_name = *((___tracepoint_sched_process_exec as *const *const u8));
+        let registered = _tracepoint_probe_register(tp_name as *mut c_void,
             EXEC_PROBE as *mut c_void, ptr::null_mut());
         let digits = b\"0123456789abcdef\";
         let code = (registered as u32) & 0xff;
