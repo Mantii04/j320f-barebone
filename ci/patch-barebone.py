@@ -1399,6 +1399,7 @@ static HELD_ID: AtomicU32 = AtomicU32::new(0);"""),
      """pub fn tell_of_held_spawns(say: &mut dyn FnMut(u32, &[u8])) {
     let id = HELD_ID.swap(0, Ordering::AcqRel);
     if id != 0 {
+        crate::kernel::log(\"frida: held id drained\\0\");
         unsafe { held_spawns() }.push((id, b\"spawn\".to_vec()));
     }
     for (id, program) in core::mem::take(unsafe { held_spawns() }) {
@@ -1413,4 +1414,17 @@ static HELD_ID: AtomicU32 = AtomicU32::new(0);"""),
      """pub fn a_spawn_is_held() -> bool {
     HELD_ID.load(Ordering::Acquire) != 0 || !unsafe { held_spawns() }.is_empty()
 }"""),
+])
+
+patch('src/barebone/agent/src/lib.rs', [
+    # Is the held spawn ever handed to the hostlink?
+    ("""    kernel::tell_of_held_spawns(&mut |id, program| {
+        let said = alloc::ffi::CString::new(program).unwrap();
+        tell_the_host_of_a_spawn(id, said.as_ptr() as *const u8);
+    });""",
+     """    kernel::tell_of_held_spawns(&mut |id, program| {
+        crate::kernel::log(\"frida: reporting held\\0\");
+        let said = alloc::ffi::CString::new(program).unwrap();
+        tell_the_host_of_a_spawn(id, said.as_ptr() as *const u8);
+    });"""),
 ])
