@@ -684,13 +684,23 @@ patch('src/barebone/agent/src/linux/injection.rs', [
             EXEC_PROBE as *mut c_void, ptr::null_mut());
         super::native::log(if registered == 0 {""",
      """    unsafe {
-        super::native::log(if ___tracepoint_sched_process_exec as usize == 0xc0b1d68c {
-            \"frida: exec tp matches\\0\"
-        } else {
-            \"frida: exec tp differs\\0\"
-        });
+        let tp = ___tracepoint_sched_process_exec as usize;
+        let key_before = ((tp + 4) as *const u32).read();
+        let funcs_before = ((tp + 16) as *const u32).read();
+        super::native::log(if key_before != 0 { \"frida: key on\\0\" } else { \"frida: key off\\0\" });
+        super::native::log(if funcs_before != 0 { \"frida: funcs set\\0\" } else { \"frida: funcs empty\\0\" });
         let registered = _tracepoint_probe_register(___tracepoint_sched_process_exec,
             EXEC_PROBE as *mut c_void, ptr::null_mut());
+        let digits = b\"0123456789abcdef\";
+        let code = (registered as u32) & 0xff;
+        let mut line = [b'f',b'r',b'i',b'd',b'a',b':',b'r',b'e',b't',b' ',b'0',b'x',0,0,0];
+        line[12] = digits[(code >> 4) as usize];
+        line[13] = digits[(code & 0xf) as usize];
+        super::native::log(core::str::from_utf8(&line).unwrap());
+        let key_after = ((tp + 4) as *const u32).read();
+        let funcs_after = ((tp + 16) as *const u32).read();
+        super::native::log(if key_after != 0 { \"frida: key now on\\0\" } else { \"frida: key now off\\0\" });
+        super::native::log(if funcs_after != 0 { \"frida: funcs now set\\0\" } else { \"frida: funcs now empty\\0\" });
         super::native::log(if registered == 0 {"""),
     # And one line from the fork probe, to know whether tracepoint
     # callbacks from the agent run at all on this kernel.
