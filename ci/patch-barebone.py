@@ -1035,6 +1035,32 @@ pub fn count_a_visit(offset: usize) {
 static mut ARENA: usize = 0;"""),
 ])
 
+# The kernel half's sleep went through a shim whose u64 parameter shifted the
+# rest of the argument list: the hrtimer was always already expired, so the
+# main loop never slept and burned the CPU the watchdog needs.
+patch('src/barebone/agent/src/linux/regparm.c', [
+    ("""extern void * _schedule_hrtimeout_range;
+
+unsigned long frida_k_schedule_hrtimeout_range (void * a0, unsigned long long a1, unsigned long a2)
+{
+  typedef unsigned long (__attribute__((regparm(3))) * fn_t) (void *, unsigned long long, unsigned long);
+
+  return ((fn_t) _schedule_hrtimeout_range) (a0, a1, a2);
+}""",
+     """extern void * _schedule_hrtimeout_range;
+
+/* On 32-bit ARM a u64 argument takes an even register pair and pushes the
+ * next argument to the stack, so the real function read mode = delta and
+ * delta = whatever r1 held. Keep this shim's own signature (it has to match
+ * the Rust declaration) but call through with 32-bit words. */
+unsigned long frida_k_schedule_hrtimeout_range (void * a0, unsigned long long a1, unsigned long a2)
+{
+  typedef unsigned long (__attribute__((regparm(3))) * fn_t) (void *, unsigned long, unsigned long);
+
+  return ((fn_t) _schedule_hrtimeout_range) (a0, (unsigned long) a1, a2);
+}"""),
+])
+
 patch('src/barebone/agent/src/linux/mapped.rs', [
     # The copy is a kernel thread with a borrowed mm: /proc/self/maps is empty for it.
     # The process it lives in is the one to read, as threads.rs already does.
