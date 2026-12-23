@@ -679,6 +679,20 @@ patch('src/barebone/agent/src/linux/injection.rs', [
         });
     }
 }"""),
+    # And one line from the fork probe, to know whether tracepoint
+    # callbacks from the agent run at all on this kernel.
+    ("""pub unsafe extern "C" fn frida_cb_thread_appeared(_data: *mut c_void, _parent: *mut c_void,
+        child: *mut c_void) {
+    note_a_thread(child as usize, false);
+}""",
+     """pub unsafe extern "C" fn frida_cb_thread_appeared(_data: *mut c_void, _parent: *mut c_void,
+        child: *mut c_void) {
+    static SAID: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    if !SAID.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        super::native::log(\"frida: fork probe fired\\0\");
+    }
+    note_a_thread(child as usize, false);
+}"""),
     # Trace the exec probe so one launch says which branch it takes.
     ("""    if !super::spawn::holds_this_one(task as usize) {
         return;
