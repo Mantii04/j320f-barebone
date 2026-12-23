@@ -664,6 +664,19 @@ patch('src/barebone/agent/src/linux/injection.rs', [
     if HOLDING.swap(true, core::sync::atomic::Ordering::AcqRel) {
         return;
     }"""),
+    # Trace the exec probe so one launch says which branch it takes.
+    ("""    if !super::spawn::holds_this_one(task as usize) {
+        return;
+    }
+
+    native::send_signal(STOP, task as usize);""",
+     """    super::native::log(\"frida: exec probe\\0\");
+    if !super::spawn::holds_this_one(task as usize) {
+        return;
+    }
+    super::native::log(\"frida: exec held\\0\");
+
+    native::send_signal(STOP, task as usize);"""),
 
     ("""use alloc::boxed::Box;""",
      """use alloc::boxed::Box;
